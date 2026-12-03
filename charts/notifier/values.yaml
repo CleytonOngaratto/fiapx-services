@@ -1,0 +1,35 @@
+# 1 réplica e sem autoscaling: o notifier é um consumidor de e-mail, e mais de um pod só
+# multiplicaria a chance de e-mail duplicado sem acelerar nada.
+replicaCount: 1
+
+image:
+  repository: fiapx/notifier
+  tag: dev
+  pullPolicy: IfNotPresent
+
+service:
+  port: 80
+  targetPort: 8083
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 300m
+    memory: 256Mi
+
+terminationGracePeriodSeconds: 30
+
+broker:
+  host: rabbitmq
+  port: 5672
+  username: fiapx
+  password: fiapx
+  prefetch: 4
+
+mail:
+  host: mailpit
+  port: 1025
+  from: nao-responda@fiapx.local
+  recipientDomain: fiapx.local

@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notifier
+data:
+  QUARKUS_HTTP_PORT: "{{ .Values.service.targetPort }}"
+
+  FIAPX_RABBITMQ_HOST: "{{ .Values.broker.host }}"
+  FIAPX_RABBITMQ_PORT: "{{ .Values.broker.port }}"
+  FIAPX_RABBITMQ_USERNAME: "{{ .Values.broker.username }}"
+  FIAPX_RABBITMQ_PREFETCH: "{{ .Values.broker.prefetch }}"
+  FIAPX_RABBITMQ_CONSUMER_ENABLED: "true"
+
+  FIAPX_NOTIFIER_RECIPIENT_DOMAIN: "{{ .Values.mail.recipientDomain }}"
+  QUARKUS_MAILER_HOST: "{{ .Values.mail.host }}"
+  QUARKUS_MAILER_PORT: "{{ .Values.mail.port }}"
+  QUARKUS_MAILER_FROM: "{{ .Values.mail.from }}"
+  QUARKUS_MAILER_START_TLS: DISABLED
+  QUARKUS_MAILER_MOCK: "false"

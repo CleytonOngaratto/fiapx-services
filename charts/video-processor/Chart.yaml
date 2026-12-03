@@ -1,0 +1,6 @@
+apiVersion: v2
+name: video-processor
+description: "Worker do FIAP X: ffprobe, ffmpeg, zip e upload do pacote de quadros"
+type: application
+version: 0.1.0
+appVersion: "1.0.0-SNAPSHOT"

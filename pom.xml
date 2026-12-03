@@ -12,6 +12,7 @@
   <modules>
     <module>video-api</module>
     <module>video-processor</module>
+    <module>notifier</module>
   </modules>
 
   <properties>

@@ -30,13 +30,36 @@ autoscaling:
 terminationGracePeriodSeconds: 30
 preStopSleepSeconds: 5
 
+database:
+  host: postgres
+  port: 5432
+  name: fiapx
+  username: fiapx
+  password: fiapx
+
+broker:
+  host: rabbitmq
+  port: 5672
+  username: fiapx
+  password: fiapx
+  # O MESMO valor do chart do video-processor. TTL divergente na fila do anel faz o
+  # queueDeclare falhar com 406 PRECONDITION_FAILED e fecha o canal de quem declarar depois.
+  retryDelay: PT30S
+
+outbox:
+  pollInterval: 1s
+  batchSize: 32
+
 storage:
   endpoint: http://s3:9090
   publicEndpoint: http://localhost:9090
   region: us-east-1
   bucketVideos: fiapx-videos
+  bucketZips: fiapx-zips
   accessKey: test
   secretKey: test
+  uploadTtlSeconds: 900
+  downloadTtlSeconds: 300
 
 cors:
   origins: http://localhost:5173,http://localhost:4173,http://localhost:8090

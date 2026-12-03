@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: video-processor
+data:
+  QUARKUS_HTTP_PORT: "{{ .Values.service.targetPort }}"
+
+  FIAPX_RABBITMQ_HOST: "{{ .Values.broker.host }}"
+  FIAPX_RABBITMQ_PORT: "{{ .Values.broker.port }}"
+  FIAPX_RABBITMQ_USERNAME: "{{ .Values.broker.username }}"
+  FIAPX_RABBITMQ_RETRY_DELAY: "{{ .Values.broker.retryDelay }}"
+  FIAPX_RABBITMQ_MAX_ATTEMPTS: "{{ .Values.broker.maxAttempts }}"
+  # 1 e não mais: com prefetch alto um pod segura mensagens que outro poderia estar
+  # processando, e a profundidade da fila deixa de refletir o trabalho pendente para o KEDA.
+  FIAPX_RABBITMQ_PREFETCH: "{{ .Values.broker.prefetch }}"
+  FIAPX_RABBITMQ_CONSUMER_ENABLED: "true"
+
+  QUARKUS_S3_ENDPOINT_OVERRIDE: "{{ .Values.storage.endpoint }}"
+  QUARKUS_S3_PATH_STYLE_ACCESS: "true"
+  QUARKUS_S3_AWS_REGION: "{{ .Values.storage.region }}"
+  QUARKUS_S3_AWS_CREDENTIALS_TYPE: static
+  QUARKUS_S3_SYNC_CLIENT_TYPE: url
+  FIAPX_S3_BUCKET_VIDEOS: "{{ .Values.storage.bucketVideos }}"
+  FIAPX_S3_BUCKET_ZIPS: "{{ .Values.storage.bucketZips }}"
+
+  FIAPX_PROCESSING_MAX_DURATION_SECONDS: "{{ .Values.processing.maxDurationSeconds }}"
+  FIAPX_PROCESSING_WORK_DIR: "{{ .Values.processing.workDir }}"
+  FIAPX_FFMPEG_COMPRESSION_LEVEL: "{{ .Values.processing.compressionLevel }}"
+  FIAPX_FFMPEG_EXTRACT_TIMEOUT: "{{ .Values.processing.extractTimeout }}"
