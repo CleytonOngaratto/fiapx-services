@@ -69,3 +69,5 @@ spec:
           envFrom:
             - configMapRef:
                 name: video-api
+            - secretRef:
+                name: video-api
