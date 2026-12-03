@@ -1,8 +1,85 @@
 ---
 openapi: 3.1.0
+tags:
+- name: videos
+components:
+  schemas:
+    DownloadTicketResponse:
+      type: object
+      properties:
+        downloadUrl:
+          type: string
+        expiresInSeconds:
+          type: integer
+          format: int32
+    RequestUploadRequest:
+      type: object
+      required:
+      - filename
+      - contentType
+      properties:
+        filename:
+          type: string
+          pattern: \S
+        contentType:
+          type: string
+          pattern: \S
+    UUID:
+      type: string
+      format: uuid
+      pattern: "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+    UploadTicketResponse:
+      type: object
+      properties:
+        videoId:
+          type: string
+        objectKey:
+          type: string
+        uploadUrl:
+          type: string
+        expiresInSeconds:
+          type: integer
+          format: int32
+    VideoResponse:
+      type: object
+      properties:
+        videoId:
+          type: string
+        filename:
+          type: string
+        status:
+          type: string
+        zipKey:
+          type: string
+        frameCount:
+          type: integer
+          format: int32
+        zipSizeBytes:
+          type: integer
+          format: int64
+        errorCode:
+          type: string
+        errorMessage:
+          type: string
+        attempts:
+          type: integer
+          format: int32
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
 paths:
   /videos:
     post:
+      tags:
+      - videos
+      parameters:
+      - name: X-Owner-Id
+        in: header
+        schema:
+          type: string
+          pattern: \S
+        required: true
       requestBody:
         content:
           application/json:
@@ -10,61 +87,99 @@ paths:
               $ref: "#/components/schemas/RequestUploadRequest"
         required: true
       responses:
-        "200":
-          description: OK
+        "202":
+          description: upload autorizado
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/UploadTicketResponse"
         "400":
-          description: Bad Request
+          description: formato nao suportado ou campo ausente
       summary: Request
-      tags:
-      - Video Resource
-  /videos/uploaded/{ownerId}/{videoId}/{extension}:
     get:
+      tags:
+      - videos
       parameters:
-      - name: extension
-        in: path
-        required: true
+      - name: X-Owner-Id
+        in: header
         schema:
           type: string
-      - name: ownerId
-        in: path
+          pattern: \S
         required: true
-        schema:
-          type: string
+      responses:
+        "200":
+          description: "videos do usuario, do mais novo para o mais antigo"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VideoResponse"
+      summary: List
+  /videos/{videoId}/complete:
+    post:
+      tags:
+      - videos
+      parameters:
       - name: videoId
         in: path
         required: true
         schema:
+          $ref: "#/components/schemas/UUID"
+      - name: X-Owner-Id
+        in: header
+        schema:
           type: string
+          pattern: \S
+        required: true
       responses:
-        "200":
-          description: OK
+        "202":
+          description: upload confirmado e evento enfileirado
           content:
             application/json:
-              schema: {}
-      summary: Uploaded
+              schema:
+                $ref: "#/components/schemas/VideoResponse"
+        "400":
+          description: os bytes do video nao chegaram ao storage
+        "403":
+          description: video de outro usuario
+        "404":
+          description: video inexistente
+        "409":
+          description: video nao esta aguardando upload
+      summary: Complete
+  /videos/{videoId}/download:
+    get:
       tags:
-      - Video Resource
-components:
-  schemas:
-    RequestUploadRequest:
-      type: object
-      required:
-      - ownerId
-      - filename
-      - contentType
-      properties:
-        ownerId:
+      - videos
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/UUID"
+      - name: X-Owner-Id
+        in: header
+        schema:
           type: string
           pattern: \S
-        filename:
-          type: string
-          pattern: \S
-        contentType:
-          type: string
-          pattern: \S
+        required: true
+      responses:
+        "200":
+          description: URL assinada do zip
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadTicketResponse"
+        "403":
+          description: zip de outro usuario
+        "404":
+          description: video inexistente
+        "409":
+          description: video ainda sem zip
+        "410":
+          description: zip apagado pela politica de ciclo de vida
+      summary: Download
 info:
   title: video-api API
   version: 1.0.0-SNAPSHOT

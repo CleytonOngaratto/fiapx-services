@@ -1,0 +1,62 @@
+package br.com.fiap.fiapx.video.usecase.interactor;
+
+import br.com.fiap.fiapx.video.domain.entity.Video;
+import br.com.fiap.fiapx.video.domain.entity.VideoStatus;
+import br.com.fiap.fiapx.video.usecase.port.in.ApplyProcessingResultUseCase;
+import br.com.fiap.fiapx.video.usecase.port.out.InboxPort;
+import br.com.fiap.fiapx.video.usecase.port.out.VideoRepositoryPort;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+public class ApplyProcessingResultInteractor implements ApplyProcessingResultUseCase {
+
+    private final VideoRepositoryPort videos;
+    private final InboxPort inbox;
+    private final Clock clock;
+
+    public ApplyProcessingResultInteractor(VideoRepositoryPort videos, InboxPort inbox, Clock clock) {
+        this.videos = videos;
+        this.inbox = inbox;
+        this.clock = clock;
+    }
+
+    @Override
+    public void applyProcessed(String messageId, UUID videoId, String zipKey,
+                               int frameCount, long zipSizeBytes) {
+        apply(messageId, videoId, VideoStatus.COMPLETED, video ->
+                video.processed(zipKey, frameCount, zipSizeBytes, Instant.now(clock)));
+    }
+
+    @Override
+    public void applyFailed(String messageId, UUID videoId, String errorCode,
+                            String errorMessage, int attempts) {
+        apply(messageId, videoId, VideoStatus.FAILED, video ->
+                video.failed(errorCode, errorMessage, attempts, Instant.now(clock)));
+    }
+
+    // Dedup por messageId NAO protege contra entrega fora de ordem: com retry e DLQ um
+    // VideoProcessed pode chegar depois de um VideoFailed. Por isso sao os dois mecanismos.
+    // A transicao invalida e ignorada, nunca lancada: excecao aqui envenenaria a fila.
+    private void apply(String messageId, UUID videoId, VideoStatus target, Transition transition) {
+        if (inbox.alreadyHandled(messageId)) {
+            return;
+        }
+        Optional<Video> found = videos.findForUpdate(videoId);
+        if (found.isEmpty()) {
+            return;
+        }
+        inbox.record(messageId);
+        Video video = found.get();
+        if (!video.canTransitionTo(target)) {
+            return;
+        }
+        videos.save(transition.apply(video));
+    }
+
+    @FunctionalInterface
+    private interface Transition {
+        Video apply(Video video);
+    }
+}
