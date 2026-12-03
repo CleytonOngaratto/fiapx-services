@@ -1,0 +1,124 @@
+package br.com.fiap.fiapx.processing.infrastructure.messaging;
+
+import br.com.fiap.fiapx.processing.adapter.dto.VideoFailedMessage;
+import br.com.fiap.fiapx.processing.adapter.dto.VideoProcessedMessage;
+import br.com.fiap.fiapx.processing.adapter.dto.VideoSubmittedMessage;
+import br.com.fiap.fiapx.processing.domain.entity.ProcessingErrorCode;
+import br.com.fiap.fiapx.processing.domain.entity.ProcessingException;
+import br.com.fiap.fiapx.processing.usecase.port.in.ProcessVideoUseCase;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rabbitmq.client.AMQP;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Delivery;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.UUID;
+import org.jboss.logging.Logger;
+
+public class VideoMessageHandler {
+
+    private static final Logger LOG = Logger.getLogger(VideoMessageHandler.class);
+    private static final AMQP.BasicProperties JSON_PERSISTENT = new AMQP.BasicProperties.Builder()
+            .contentType("application/json")
+            .deliveryMode(2)
+            .build();
+
+    private final ProcessVideoUseCase useCase;
+    private final ObjectMapper objectMapper;
+    private final int maxAttempts;
+
+    public VideoMessageHandler(ProcessVideoUseCase useCase, ObjectMapper objectMapper, int maxAttempts) {
+        this.useCase = useCase;
+        this.objectMapper = objectMapper;
+        this.maxAttempts = maxAttempts;
+    }
+
+    public void handle(Channel channel, Delivery delivery) throws IOException {
+        long deliveryTag = delivery.getEnvelope().getDeliveryTag();
+        long rejections = DeliveryAttempts.rejectedCount(
+                delivery.getProperties().getHeaders(), MessagingTopology.SUBMITTED_QUEUE);
+
+        if (DeliveryAttempts.exhausted(rejections, maxAttempts)) {
+            deadLetter(channel, delivery, rejections, "tentativas esgotadas");
+            channel.basicAck(deliveryTag, false);
+            return;
+        }
+
+        try {
+            VideoSubmittedMessage message = objectMapper.readValue(
+                    delivery.getBody(), VideoSubmittedMessage.class);
+            ProcessVideoUseCase.Result result = useCase.process(new ProcessVideoUseCase.Command(
+                    message.videoId(), message.ownerId(), message.sourceKey()));
+            publishProcessed(channel, message, result);
+            channel.basicAck(deliveryTag, false);
+        } catch (ProcessingException e) {
+            if (e.retryable()) {
+                LOG.warnf("falha recuperavel (%s): %s", e.errorCode(), e.getMessage());
+                channel.basicReject(deliveryTag, false);
+                return;
+            }
+            // Erro permanente nao entra no anel: repetir um arquivo que nao e video so
+            // atrasa a notificacao do RF5 em 3 x o TTL do retry.
+            publishFailed(channel, delivery, e.errorCode().name(), e.getMessage(), rejections + 1);
+            republishToDeadLetter(channel, delivery);
+            channel.basicAck(deliveryTag, false);
+        } catch (IOException | RuntimeException e) {
+            LOG.warnf("falha inesperada, devolvendo ao anel: %s", e.getMessage());
+            channel.basicReject(deliveryTag, false);
+        }
+    }
+
+    private void deadLetter(Channel channel, Delivery delivery, long rejections, String reason)
+            throws IOException {
+        publishFailed(channel, delivery, ProcessingErrorCode.EXTRACTION_FAILED.name(), reason, rejections);
+        republishToDeadLetter(channel, delivery);
+    }
+
+    private void republishToDeadLetter(Channel channel, Delivery delivery) throws IOException {
+        channel.basicPublish(MessagingTopology.DEAD_LETTER_EXCHANGE,
+                MessagingTopology.SUBMITTED_KEY,
+                delivery.getProperties(),
+                delivery.getBody());
+    }
+
+    private void publishProcessed(Channel channel, VideoSubmittedMessage message,
+                                  ProcessVideoUseCase.Result result) throws IOException {
+        VideoProcessedMessage event = new VideoProcessedMessage(
+                UUID.randomUUID().toString(),
+                message.videoId(),
+                message.ownerId(),
+                result.zipKey(),
+                result.frameCount(),
+                result.zipSizeBytes(),
+                Instant.now().toString());
+        publish(channel, MessagingTopology.PROCESSED_KEY, event);
+    }
+
+    private void publishFailed(Channel channel, Delivery delivery, String errorCode,
+                               String errorMessage, long attempts) throws IOException {
+        VideoSubmittedMessage message = readQuietly(delivery);
+        VideoFailedMessage event = new VideoFailedMessage(
+                UUID.randomUUID().toString(),
+                message == null ? null : message.videoId(),
+                message == null ? null : message.ownerId(),
+                errorCode,
+                errorMessage,
+                attempts,
+                Instant.now().toString());
+        publish(channel, MessagingTopology.FAILED_KEY, event);
+    }
+
+    private void publish(Channel channel, String routingKey, Object event) throws IOException {
+        channel.basicPublish(MessagingTopology.WORK_EXCHANGE, routingKey, JSON_PERSISTENT,
+                objectMapper.writeValueAsString(event).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private VideoSubmittedMessage readQuietly(Delivery delivery) {
+        try {
+            return objectMapper.readValue(delivery.getBody(), VideoSubmittedMessage.class);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+}

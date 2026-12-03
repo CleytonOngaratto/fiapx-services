@@ -1,0 +1,135 @@
+package br.com.fiap.fiapx.processing.usecase.interactor;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import br.com.fiap.fiapx.processing.domain.entity.ProcessingErrorCode;
+import br.com.fiap.fiapx.processing.domain.entity.ProcessingException;
+import br.com.fiap.fiapx.processing.domain.entity.VideoProbe;
+import br.com.fiap.fiapx.processing.usecase.port.in.ProcessVideoUseCase;
+import br.com.fiap.fiapx.processing.usecase.port.out.ArchiverPort;
+import br.com.fiap.fiapx.processing.usecase.port.out.FrameExtractorPort;
+import br.com.fiap.fiapx.processing.usecase.port.out.ObjectStoragePort;
+import br.com.fiap.fiapx.processing.usecase.port.out.WorkspacePort;
+import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
+
+class ProcessVideoInteractorTest {
+
+    private static final ProcessVideoUseCase.Command COMMAND =
+            new ProcessVideoUseCase.Command("v1", "rm368677", "videos/rm368677/v1/source.mp4");
+    private static final String ZIP_KEY = "zips/rm368677/v1/frames.zip";
+
+    private ObjectStoragePort storage;
+    private FrameExtractorPort extractor;
+    private ArchiverPort archiver;
+    private WorkspacePort workspace;
+    private ProcessVideoInteractor interactor;
+
+    @TempDir
+    Path root;
+
+    @BeforeEach
+    void setUp() {
+        storage = Mockito.mock(ObjectStoragePort.class);
+        extractor = Mockito.mock(FrameExtractorPort.class);
+        archiver = Mockito.mock(ArchiverPort.class);
+        workspace = Mockito.mock(WorkspacePort.class);
+        when(workspace.create(anyString())).thenReturn(root);
+        interactor = new ProcessVideoInteractor(storage, extractor, archiver, workspace, 600);
+    }
+
+    @Test
+    void processes_a_video_end_to_end() {
+        when(storage.exists(ZIP_KEY)).thenReturn(false);
+        when(extractor.probe(any())).thenReturn(new VideoProbe(854, 480, 25.0, true));
+        when(extractor.extractFrames(any(), any())).thenReturn(25);
+        when(archiver.archive(any(), any())).thenReturn(10_000L);
+
+        ProcessVideoUseCase.Result result = interactor.process(COMMAND);
+
+        assertEquals(ZIP_KEY, result.zipKey());
+        assertEquals(25, result.frameCount());
+        assertEquals(10_000L, result.zipSizeBytes());
+        assertFalse(result.alreadyProcessed());
+        verify(storage).upload(any(), eq(ZIP_KEY), eq("application/zip"));
+        verify(workspace).discard(root);
+    }
+
+    @Test
+    void skips_the_work_when_the_zip_already_exists() {
+        when(storage.exists(ZIP_KEY)).thenReturn(true);
+        when(storage.sizeOf(ZIP_KEY)).thenReturn(4_096L);
+
+        ProcessVideoUseCase.Result result = interactor.process(COMMAND);
+
+        assertTrue(result.alreadyProcessed());
+        assertEquals(4_096L, result.zipSizeBytes());
+        verify(extractor, never()).probe(any());
+        verify(workspace, never()).create(anyString());
+    }
+
+    @Test
+    void maps_an_unexpected_download_error_to_a_retryable_failure() {
+        when(storage.exists(ZIP_KEY)).thenReturn(false);
+        doThrow(new IllegalStateException("rede caiu")).when(storage).download(anyString(), any());
+
+        ProcessingException error = assertThrows(ProcessingException.class,
+                () -> interactor.process(COMMAND));
+
+        assertEquals(ProcessingErrorCode.DOWNLOAD_FAILED, error.errorCode());
+        assertTrue(error.retryable());
+        verify(workspace).discard(root);
+    }
+
+    @Test
+    void maps_an_unexpected_upload_error_to_a_retryable_failure() {
+        when(storage.exists(ZIP_KEY)).thenReturn(false);
+        when(extractor.probe(any())).thenReturn(new VideoProbe(854, 480, 25.0, true));
+        when(extractor.extractFrames(any(), any())).thenReturn(25);
+        when(archiver.archive(any(), any())).thenReturn(10_000L);
+        doThrow(new IllegalStateException("s3 fora")).when(storage).upload(any(), anyString(), anyString());
+
+        ProcessingException error = assertThrows(ProcessingException.class,
+                () -> interactor.process(COMMAND));
+
+        assertEquals(ProcessingErrorCode.UPLOAD_FAILED, error.errorCode());
+    }
+
+    @Test
+    void propagates_a_validation_failure_without_rewrapping_it() {
+        when(storage.exists(ZIP_KEY)).thenReturn(false);
+        when(extractor.probe(any())).thenReturn(new VideoProbe(0, 0, 0.0, false));
+
+        ProcessingException error = assertThrows(ProcessingException.class,
+                () -> interactor.process(COMMAND));
+
+        assertEquals(ProcessingErrorCode.NOT_A_VIDEO, error.errorCode());
+        verify(archiver, never()).archive(any(), any());
+        verify(workspace).discard(root);
+    }
+
+    @Test
+    void cleans_the_workspace_even_when_extraction_blows_up() {
+        when(storage.exists(ZIP_KEY)).thenReturn(false);
+        when(extractor.probe(any())).thenReturn(new VideoProbe(854, 480, 25.0, true));
+        doThrow(new ProcessingException(ProcessingErrorCode.EXTRACTION_FAILED, "boom"))
+                .when(extractor).extractFrames(any(), any());
+
+        assertThrows(ProcessingException.class, () -> interactor.process(COMMAND));
+
+        verify(workspace).discard(root);
+    }
+}
