@@ -15,17 +15,21 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 class S3ObjectStorageGatewayTest {
 
-    private static final String BUCKET = "fiapx-videos";
+    private static final String VIDEOS = "fiapx-videos";
+    private static final String ZIPS = "fiapx-zips";
 
     private static S3MockContainer container;
+    private static S3Client client;
     private static S3ObjectStorageGateway gateway;
 
     @BeforeAll
@@ -37,7 +41,7 @@ class S3ObjectStorageGatewayTest {
         var credentials = StaticCredentialsProvider.create(AwsBasicCredentials.create("test", "test"));
         var pathStyle = S3Configuration.builder().pathStyleAccessEnabled(true).build();
 
-        S3Client client = S3Client.builder()
+        client = S3Client.builder()
                 .region(Region.US_EAST_1)
                 .endpointOverride(endpoint)
                 .credentialsProvider(credentials)
@@ -51,8 +55,9 @@ class S3ObjectStorageGatewayTest {
                 .serviceConfiguration(pathStyle)
                 .build();
 
-        client.createBucket(CreateBucketRequest.builder().bucket(BUCKET).build());
-        gateway = new S3ObjectStorageGateway(client, presigner, BUCKET, 900);
+        client.createBucket(CreateBucketRequest.builder().bucket(VIDEOS).build());
+        client.createBucket(CreateBucketRequest.builder().bucket(ZIPS).build());
+        gateway = new S3ObjectStorageGateway(client, presigner, VIDEOS, ZIPS, 900, 300);
     }
 
     @AfterAll
@@ -66,7 +71,7 @@ class S3ObjectStorageGatewayTest {
 
         ObjectStoragePort.PresignedUpload upload = gateway.presignUpload(key, "video/mp4");
         assertEquals(900, upload.expiresInSeconds());
-        assertFalse(gateway.exists(key));
+        assertFalse(gateway.sourceExists(key));
 
         HttpResponse<Void> response = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder(URI.create(upload.url()))
@@ -77,11 +82,30 @@ class S3ObjectStorageGatewayTest {
 
         assertEquals(200, response.statusCode());
         assertTrue(response.headers().firstValue("ETag").isPresent());
-        assertTrue(gateway.exists(key));
+        assertTrue(gateway.sourceExists(key));
     }
 
     @Test
-    void exists_is_false_for_an_absent_key() {
-        assertFalse(gateway.exists("videos/rm1/nao-existe/source.mp4"));
+    void the_presigned_url_actually_serves_the_zip() throws Exception {
+        String key = "zips/rm368677/22222222-3333-4444-5555-666666666666/frames.zip";
+        client.putObject(PutObjectRequest.builder().bucket(ZIPS).key(key).build(),
+                RequestBody.fromString("conteudo-do-zip"));
+
+        ObjectStoragePort.PresignedDownload download = gateway.presignZipDownload(key);
+        assertEquals(300, download.expiresInSeconds());
+        assertTrue(gateway.zipExists(key));
+
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(download.url())).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertEquals(200, response.statusCode());
+        assertEquals("conteudo-do-zip", response.body());
+    }
+
+    @Test
+    void the_two_buckets_do_not_see_each_other() {
+        assertFalse(gateway.sourceExists("videos/rm1/nao-existe/source.mp4"));
+        assertFalse(gateway.zipExists("zips/rm1/nao-existe/frames.zip"));
     }
 }

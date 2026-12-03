@@ -1,0 +1,237 @@
+package br.com.fiap.fiapx.video.infrastructure.wiring;
+
+import static io.restassured.RestAssured.given;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import br.com.fiap.fiapx.video.infrastructure.messaging.MessagingTopology;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.Connection;
+import com.rabbitmq.client.GetResponse;
+import io.quarkus.test.common.QuarkusTestResource;
+import io.quarkus.test.junit.QuarkusTest;
+import io.restassured.http.ContentType;
+import jakarta.inject.Inject;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+
+@QuarkusTest
+@QuarkusTestResource(PlatformResource.class)
+class VideoApiEndToEndTest {
+
+    private static final String OWNER = "rm368677";
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @Inject
+    Connection connection;
+
+    @Inject
+    S3Client s3;
+
+    @Test
+    void the_outbox_carries_one_submission_to_the_queue_and_the_result_closes_the_video()
+            throws Exception {
+        Map<String, Object> ticket = requestUpload();
+        String videoId = (String) ticket.get("videoId");
+        uploadBytes((String) ticket.get("uploadUrl"));
+
+        assertEquals("RECEIVED", complete(videoId));
+
+        try (Channel channel = connection.createChannel()) {
+            Map<String, Object> submitted = awaitSubmitted(channel);
+            assertNotNull(submitted, "o relay nao publicou video.submitted");
+            assertEquals(videoId, submitted.get("videoId"));
+            assertEquals(OWNER, submitted.get("ownerId"));
+            assertEquals("videos/%s/%s/source.mp4".formatted(OWNER, videoId), submitted.get("sourceKey"));
+
+            assertEquals("QUEUED", awaitStatus(videoId, "QUEUED"));
+            assertNull(channel.basicGet(MessagingTopology.SUBMITTED_QUEUE, true),
+                    "a mesma linha do outbox foi publicada duas vezes");
+
+            String zipKey = "zips/%s/%s/frames.zip".formatted(OWNER, videoId);
+            publishProcessed(channel, "m-" + videoId, videoId, zipKey, 25, 7_340_032L);
+
+            assertEquals("COMPLETED", awaitStatus(videoId, "COMPLETED"));
+            Map<String, Object> video = findVideo(videoId);
+            assertEquals(zipKey, video.get("zipKey"));
+            assertEquals(25, video.get("frameCount"));
+            assertEquals(7340032, ((Number) video.get("zipSizeBytes")).intValue());
+
+            publishProcessed(channel, "m-" + videoId, videoId, "zips/outro/frames.zip", 99, 1L);
+            publishFailed(channel, "f-" + videoId, videoId);
+            TimeUnit.MILLISECONDS.sleep(1500);
+
+            Map<String, Object> unchanged = findVideo(videoId);
+            assertEquals("COMPLETED", unchanged.get("status"));
+            assertEquals(zipKey, unchanged.get("zipKey"));
+            assertEquals(25, unchanged.get("frameCount"));
+            assertNull(unchanged.get("errorCode"));
+
+            s3.putObject(PutObjectRequest.builder().bucket("fiapx-zips").key(zipKey).build(),
+                    RequestBody.fromString("conteudo-do-zip"));
+            assertEquals("conteudo-do-zip", download(videoId));
+        }
+    }
+
+    @Test
+    void a_failure_event_lands_on_the_video_with_its_error_code() throws Exception {
+        Map<String, Object> ticket = requestUpload();
+        String videoId = (String) ticket.get("videoId");
+        uploadBytes((String) ticket.get("uploadUrl"));
+        complete(videoId);
+
+        try (Channel channel = connection.createChannel()) {
+            assertNotNull(awaitSubmitted(channel), "o relay nao publicou video.submitted");
+            publishFailed(channel, "f-" + videoId, videoId);
+
+            assertEquals("FAILED", awaitStatus(videoId, "FAILED"));
+            Map<String, Object> video = findVideo(videoId);
+            assertEquals("NOT_A_VIDEO", video.get("errorCode"));
+            assertEquals(3, video.get("attempts"));
+
+            given().header("X-Owner-Id", OWNER)
+                    .when().get("/videos/%s/download".formatted(videoId))
+                    .then().statusCode(409);
+        }
+    }
+
+    @Test
+    void the_zip_of_another_owner_is_not_downloadable() throws Exception {
+        Map<String, Object> ticket = requestUpload();
+        String videoId = (String) ticket.get("videoId");
+        uploadBytes((String) ticket.get("uploadUrl"));
+        complete(videoId);
+
+        try (Channel channel = connection.createChannel()) {
+            assertNotNull(awaitSubmitted(channel), "o relay nao publicou video.submitted");
+            String zipKey = "zips/%s/%s/frames.zip".formatted(OWNER, videoId);
+            publishProcessed(channel, "m-" + videoId, videoId, zipKey, 25, 10L);
+            assertEquals("COMPLETED", awaitStatus(videoId, "COMPLETED"));
+        }
+
+        given().header("X-Owner-Id", "rm999999")
+                .when().get("/videos/%s/download".formatted(videoId))
+                .then().statusCode(403);
+    }
+
+    private Map<String, Object> requestUpload() {
+        return given().contentType(ContentType.JSON)
+                .header("X-Owner-Id", OWNER)
+                .body("{\"filename\":\"palestra.mp4\",\"contentType\":\"video/mp4\"}")
+                .when().post("/videos")
+                .then().statusCode(202)
+                .extract().as(Map.class);
+    }
+
+    private void uploadBytes(String uploadUrl) throws Exception {
+        HttpResponse<Void> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(uploadUrl))
+                        .header("Content-Type", "video/mp4")
+                        .PUT(HttpRequest.BodyPublishers.ofByteArray(new byte[8192]))
+                        .build(),
+                HttpResponse.BodyHandlers.discarding());
+        assertEquals(200, response.statusCode());
+    }
+
+    private String complete(String videoId) {
+        return given().header("X-Owner-Id", OWNER)
+                .when().post("/videos/%s/complete".formatted(videoId))
+                .then().statusCode(202)
+                .extract().path("status");
+    }
+
+    private String download(String videoId) throws Exception {
+        String url = given().header("X-Owner-Id", OWNER)
+                .when().get("/videos/%s/download".formatted(videoId))
+                .then().statusCode(200)
+                .extract().path("downloadUrl");
+
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI.create(url)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode());
+        return response.body();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> findVideo(String videoId) {
+        return given().header("X-Owner-Id", OWNER)
+                .when().get("/videos")
+                .then().statusCode(200)
+                .extract().jsonPath()
+                .getList("findAll { it.videoId == '%s' }".formatted(videoId), Map.class)
+                .getFirst();
+    }
+
+    private String awaitStatus(String videoId, String expected) throws InterruptedException {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            String status = (String) findVideo(videoId).get("status");
+            if (expected.equals(status)) {
+                return status;
+            }
+            TimeUnit.MILLISECONDS.sleep(100);
+        }
+        return (String) findVideo(videoId).get("status");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> awaitSubmitted(Channel channel) throws Exception {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            GetResponse response = channel.basicGet(MessagingTopology.SUBMITTED_QUEUE, true);
+            if (response != null) {
+                return MAPPER.readValue(response.getBody(), Map.class);
+            }
+            TimeUnit.MILLISECONDS.sleep(100);
+        }
+        return null;
+    }
+
+    private void publishProcessed(Channel channel, String messageId, String videoId,
+                                  String zipKey, int frameCount, long zipSizeBytes) throws IOException {
+        publish(channel, MessagingTopology.PROCESSED_KEY, Map.of(
+                "messageId", messageId,
+                "videoId", videoId,
+                "ownerId", OWNER,
+                "zipKey", zipKey,
+                "frameCount", frameCount,
+                "zipSizeBytes", zipSizeBytes,
+                "processedAt", Instant.now().toString()));
+    }
+
+    private void publishFailed(Channel channel, String messageId, String videoId) throws IOException {
+        publish(channel, MessagingTopology.FAILED_KEY, Map.of(
+                "messageId", messageId,
+                "videoId", videoId,
+                "ownerId", OWNER,
+                "errorCode", "NOT_A_VIDEO",
+                "errorMessage", "sem stream de video",
+                "attempts", 3,
+                "failedAt", Instant.now().toString()));
+    }
+
+    private void publish(Channel channel, String routingKey, Map<String, Object> event)
+            throws IOException {
+        channel.basicPublish(MessagingTopology.WORK_EXCHANGE, routingKey, null,
+                MAPPER.writeValueAsString(event).getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void the_broker_connection_is_open() {
+        assertTrue(connection.isOpen());
+    }
+}

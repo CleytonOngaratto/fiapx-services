@@ -4,7 +4,13 @@ public interface ObjectStoragePort {
 
     PresignedUpload presignUpload(String objectKey, String contentType);
 
-    boolean exists(String objectKey);
+    PresignedDownload presignZipDownload(String objectKey);
+
+    boolean sourceExists(String objectKey);
+
+    boolean zipExists(String objectKey);
 
     record PresignedUpload(String url, int expiresInSeconds) {}
+
+    record PresignedDownload(String url, int expiresInSeconds) {}
 }
