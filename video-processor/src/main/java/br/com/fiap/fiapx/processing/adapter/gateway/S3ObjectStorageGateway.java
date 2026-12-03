@@ -1,0 +1,72 @@
+package br.com.fiap.fiapx.processing.adapter.gateway;
+
+import br.com.fiap.fiapx.processing.usecase.port.out.ObjectStoragePort;
+import jakarta.enterprise.context.ApplicationScoped;
+import java.nio.file.Path;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+
+// O worker NAO tem metodo de remocao, e isso e deliberado: se ele apagasse o video de entrada
+// depois de processar e o ack se perdesse, a reentrega nao acharia a entrada e falharia para
+// sempre. A retencao pertence ao video-api e as lifecycle rules do bucket.
+@ApplicationScoped
+public class S3ObjectStorageGateway implements ObjectStoragePort {
+
+    private final S3Client client;
+    private final String videosBucket;
+    private final String zipsBucket;
+
+    public S3ObjectStorageGateway(
+            S3Client client,
+            @ConfigProperty(name = "fiapx.s3.bucket-videos") String videosBucket,
+            @ConfigProperty(name = "fiapx.s3.bucket-zips") String zipsBucket) {
+        this.client = client;
+        this.videosBucket = videosBucket;
+        this.zipsBucket = zipsBucket;
+    }
+
+    @Override
+    public void download(String objectKey, Path destination) {
+        client.getObject(GetObjectRequest.builder()
+                .bucket(videosBucket)
+                .key(objectKey)
+                .build(), destination);
+    }
+
+    @Override
+    public void upload(Path source, String objectKey, String contentType) {
+        client.putObject(PutObjectRequest.builder()
+                .bucket(zipsBucket)
+                .key(objectKey)
+                .contentType(contentType)
+                .build(), RequestBody.fromFile(source));
+    }
+
+    @Override
+    public boolean exists(String objectKey) {
+        return head(objectKey) != null;
+    }
+
+    @Override
+    public long sizeOf(String objectKey) {
+        HeadObjectResponse response = head(objectKey);
+        return response == null ? 0L : response.contentLength();
+    }
+
+    private HeadObjectResponse head(String objectKey) {
+        try {
+            return client.headObject(HeadObjectRequest.builder()
+                    .bucket(zipsBucket)
+                    .key(objectKey)
+                    .build());
+        } catch (NoSuchKeyException e) {
+            return null;
+        }
+    }
+}

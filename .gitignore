@@ -27,3 +27,5 @@ PROGRESS-FASE5.md
 .secrets/
 .claude/
 build*.log
+
+.tools/
