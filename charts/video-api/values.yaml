@@ -62,4 +62,7 @@ storage:
   downloadTtlSeconds: 300
 
 cors:
+  # So origens de DESENVOLVIMENTO. No cluster a SPA chama /api na propria origem dela,
+  # pelo proxy do nginx, e nao ha preflight nenhum para liberar aqui; a superficie de
+  # CORS que sobra e a do BUCKET, para o PUT assinado. Nao adicione o IP do minikube.
   origins: http://localhost:5173,http://localhost:4173,http://localhost:8090
