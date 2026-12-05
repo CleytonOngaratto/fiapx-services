@@ -5,6 +5,9 @@ metadata:
   labels:
     app: video-api
 spec:
+  # ClusterIP de proposito, e nao NodePort: quem fala com o navegador e o nginx da SPA,
+  # que repassa /api para ca por dentro do cluster. Expor isto para fora reabriria a
+  # superficie de CORS da API sem necessidade nenhuma.
   type: ClusterIP
   selector:
     app: video-api
