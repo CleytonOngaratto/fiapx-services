@@ -66,3 +66,16 @@ cors:
   # pelo proxy do nginx, e nao ha preflight nenhum para liberar aqui; a superficie de
   # CORS que sobra e a do BUCKET, para o PUT assinado. Nao adicione o IP do minikube.
   origins: http://localhost:5173,http://localhost:4173,http://localhost:8090
+
+jwt:
+  # O Secret NAO e templatado por este chart, e isto nao e esquecimento: secret.yaml nasce de
+  # values.yaml, isto e, de dentro do git. Quem o cria e
+  # fiapx-infra/scripts/create-jwt-keys-secret.sh, a partir de .secrets/, e o deployment
+  # apenas o referencia. Rotacao e nao-objetivo; as replicas compartilham o par.
+  secretName: video-api-jwt
+  mountPath: /deployments/secrets
+  # Medido: o Helm renderiza isto como `defaultMode: 288`, que e 0440 em decimal — esta certo.
+  # Nao "conserte" para "0440" entre aspas: defaultMode e inteiro e o API server rejeita string.
+  defaultMode: 0440
+  issuer: https://fiapx.local/auth
+  lifespanSeconds: 3600

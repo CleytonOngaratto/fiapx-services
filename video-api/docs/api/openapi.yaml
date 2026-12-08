@@ -1,6 +1,7 @@
 ---
 openapi: 3.1.0
 tags:
+- name: auth
 - name: videos
 components:
   schemas:
@@ -12,6 +13,38 @@ components:
         expiresInSeconds:
           type: integer
           format: int32
+    LoginRequest:
+      type: object
+      required:
+      - username
+      - password
+      properties:
+        username:
+          type: string
+          pattern: \S
+        password:
+          type: string
+          pattern: \S
+    RegisterRequest:
+      type: object
+      required:
+      - username
+      - email
+      - password
+      properties:
+        username:
+          type: string
+          pattern: \S
+          maxLength: 64
+        email:
+          type: string
+          pattern: \S
+          maxLength: 255
+        password:
+          type: string
+          pattern: \S
+          minLength: 8
+          maxLength: 72
     RequestUploadRequest:
       type: object
       required:
@@ -24,6 +57,16 @@ components:
         contentType:
           type: string
           pattern: \S
+    TokenResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+        expiresInSeconds:
+          type: integer
+          format: int64
     UUID:
       type: string
       format: uuid
@@ -40,6 +83,15 @@ components:
         expiresInSeconds:
           type: integer
           format: int32
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
     VideoResponse:
       type: object
       properties:
@@ -68,18 +120,66 @@ components:
           type: string
         updatedAt:
           type: string
+  securitySchemes:
+    bearerAuth:
+      description: Authentication
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
 paths:
+  /auth/login:
+    post:
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+        required: true
+      responses:
+        "200":
+          description: token de acesso
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          description: campo ausente
+        "401":
+          description: usuario ou senha invalidos
+      summary: Login
+  /auth/register:
+    post:
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+        required: true
+      responses:
+        "201":
+          description: usuario criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          description: "campo ausente, email invalido ou senha curta"
+        "409":
+          description: username ja existe
+      summary: Register
   /videos:
     post:
       tags:
       - videos
       parameters:
-      - name: X-Owner-Id
+      - name: Idempotency-Key
         in: header
         schema:
           type: string
-          pattern: \S
-        required: true
       requestBody:
         content:
           application/json:
@@ -95,17 +195,16 @@ paths:
                 $ref: "#/components/schemas/UploadTicketResponse"
         "400":
           description: formato nao suportado ou campo ausente
+        "401":
+          description: "sem token, token expirado ou invalido"
+        "403":
+          description: Not Allowed
       summary: Request
+      security:
+      - bearerAuth: []
     get:
       tags:
       - videos
-      parameters:
-      - name: X-Owner-Id
-        in: header
-        schema:
-          type: string
-          pattern: \S
-        required: true
       responses:
         "200":
           description: "videos do usuario, do mais novo para o mais antigo"
@@ -115,7 +214,13 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/VideoResponse"
+        "401":
+          description: "sem token, token expirado ou invalido"
+        "403":
+          description: Not Allowed
       summary: List
+      security:
+      - bearerAuth: []
   /videos/{videoId}/complete:
     post:
       tags:
@@ -126,12 +231,6 @@ paths:
         required: true
         schema:
           $ref: "#/components/schemas/UUID"
-      - name: X-Owner-Id
-        in: header
-        schema:
-          type: string
-          pattern: \S
-        required: true
       responses:
         "202":
           description: upload confirmado e evento enfileirado
@@ -141,6 +240,8 @@ paths:
                 $ref: "#/components/schemas/VideoResponse"
         "400":
           description: os bytes do video nao chegaram ao storage
+        "401":
+          description: "sem token, token expirado ou invalido"
         "403":
           description: video de outro usuario
         "404":
@@ -148,6 +249,8 @@ paths:
         "409":
           description: video nao esta aguardando upload
       summary: Complete
+      security:
+      - bearerAuth: []
   /videos/{videoId}/download:
     get:
       tags:
@@ -158,12 +261,6 @@ paths:
         required: true
         schema:
           $ref: "#/components/schemas/UUID"
-      - name: X-Owner-Id
-        in: header
-        schema:
-          type: string
-          pattern: \S
-        required: true
       responses:
         "200":
           description: URL assinada do zip
@@ -171,6 +268,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DownloadTicketResponse"
+        "401":
+          description: "sem token, token expirado ou invalido"
         "403":
           description: zip de outro usuario
         "404":
@@ -180,6 +279,8 @@ paths:
         "410":
           description: zip apagado pela politica de ciclo de vida
       summary: Download
+      security:
+      - bearerAuth: []
 info:
   title: video-api API
   version: 1.0.0-SNAPSHOT
