@@ -68,6 +68,47 @@ declarado** desta fase.
 | **`quarkus.smallrye-openapi.security-scheme` é BUILD_TIME** | fase `BUILD_TIME` no config model da plataforma 3.40.1.2. Posta por env no ConfigMap, é **ignorada em silêncio** e o OpenAPI sai sem `components.securitySchemes`. Por isso ela mora só no `application.properties`, e o `configmap.yaml` carrega apenas as de runtime (`MP_JWT_*`, `SMALLRYE_JWT_*`) |
 | **`*.pem` solto no `.gitignore` engole o par de teste** | o par de `src/test/resources/` **tem** de ser versionado: é com ele que os testes assinam offline. Com `*.pem` seco, a CI quebra em "key not found", que parece erro de configuração do Quarkus e é `.gitignore`. O padrão correto é `**/src/main/resources/*.pem` — e o `**/` não é decorativo: num repositório multi-módulo, `src/main/resources/*.pem` ancora no diretório do `.gitignore` e não casa com nada |
 
+## O `videoId` fica UUIDv4, e o §8.2 do PLAN foi emendado
+
+O §8.2 dizia *"`videoId` **UUIDv7** — nunca sequence"*, e o código do B1 usa `UUID.randomUUID()`, que
+é **v4**. A divergência era real e silenciosa. Fechada em **2026-12-08**, com o dono delegando a
+análise; o raciocínio abaixo é do agente e está aqui para poder ser revertido com uma frase.
+
+**O v4 satisfaz a intenção do bullet melhor que o v7.** O título do item é *"chaves não adivinháveis e
+escopadas"* e a proibição explícita é *"nunca sequence"*:
+
+| | bits aleatórios | vaza o instante de criação |
+|---|---|---|
+| **UUIDv4** | **122** | não |
+| UUIDv7 | 74 (48 bits de timestamp Unix em ms, em claro) | **sim, ao milissegundo** |
+
+O v7 é *de propósito* parcialmente sequencial — é a razão de ele existir. Num sistema cujo argumento
+de segurança principal é o BOLA, e onde o `videoId` viaja em URL que o cliente guarda
+(`/videos/{id}/download`) e em chave de S3, o v7 **entregaria** a hora de criação a quem tem o link.
+Pequeno, mas é informação a mais, não a menos.
+
+**O que o v7 traria é localidade de índice, e aqui ela não paga.** Inserção com prefixo crescente cai
+na borda direita do B-tree em vez de espalhar por páginas — importa em volume alto de escrita, por
+divisão de página e amplificação de WAL. Medido neste sistema: a drenagem faz **10 clipes em 22 s**, e
+o §12.1 orça a janela da demo em 60–120 s, isto é **~27 a ~55 clipes**. A tabela `video` do entregável
+inteiro terá dezenas de linhas, talvez poucas centenas. Um B-tree desse tamanho cabe em punhado de
+páginas: a localidade é irrelevante por ordens de magnitude.
+
+**E o custo de trocar não é zero.** Medido no `javap` de `java.util.UUID` do **JDK 25.0.5.1**: existem
+`randomUUID()` (v4), `nameUUIDFromBytes` (v3) e `fromString` — **não há gerador de v7**. Logo a troca
+seria dependência nova (nenhum BOM da plataforma gerencia uma) ou ~15 linhas de manipulação de bits
+escrita à mão — exatamente a classe de código que *parece* certo e erra em detalhe (monotonicidade
+dentro do mesmo milissegundo, bits de versão e variante), pedindo teste próprio. E mexeria no
+`RequestUploadInteractor`, dentro do raio de explosão do B2.
+
+**Decisão: `videoId` é UUIDv4.** O §8.2 do PLAN foi emendado para dizer *"UUIDv4 — nunca sequence"*,
+com nota apontando para esta seção. A propriedade que o §8.2 queria — **chave não adivinhável e
+escopada por dono** — continua valendo, e com margem maior.
+
+**Se algum dia o volume justificar o v7**, o lugar de mudar é um só: a linha
+`UUID videoId = UUID.randomUUID()` do `RequestUploadInteractor`. Nada mais no sistema depende da forma
+do UUID — o tipo é `UUID` da coluna ao presenter.
+
 ## Em produção, o que poderia mudar
 
 Emissão num **IdP gerenciado** e verificação por **JWKS** (`mp.jwt.verify.publickey.location` apontando para o
