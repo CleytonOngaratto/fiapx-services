@@ -1,11 +1,14 @@
 package br.com.fiap.fiapx.video.infrastructure.wiring;
 
 import static io.restassured.RestAssured.given;
+import static org.hamcrest.CoreMatchers.anyOf;
+import static org.hamcrest.CoreMatchers.is;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import br.com.fiap.fiapx.shared.infrastructure.wiring.PlatformResource;
 import br.com.fiap.fiapx.video.infrastructure.messaging.MessagingTopology;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rabbitmq.client.Channel;
@@ -25,6 +28,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -35,7 +39,23 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 class VideoApiEndToEndTest {
 
     private static final String OWNER = "rm368677";
+    private static final String INTRUDER = "rm999999";
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static String ownerToken;
+    private static String intruderToken;
+
+    // @BeforeEach com guarda, e nao @BeforeAll: medido 2026-12-07, o @BeforeAll roda ANTES de o
+    // QuarkusTestExtension apontar o RestAssured para a porta de teste, entao as chamadas
+    // estaticas vao para a 8080 e morrem em "Connection refused" — que parece servidor fora e e
+    // ordem de callback.
+    @BeforeEach
+    void signIn() {
+        if (ownerToken == null) {
+            ownerToken = registerAndLogin(OWNER);
+            intruderToken = registerAndLogin(INTRUDER);
+        }
+    }
 
     @Inject
     Connection connection;
@@ -104,7 +124,7 @@ class VideoApiEndToEndTest {
             assertEquals("NOT_A_VIDEO", video.get("errorCode"));
             assertEquals(3, video.get("attempts"));
 
-            given().header("X-Owner-Id", OWNER)
+            given().auth().oauth2(ownerToken)
                     .when().get("/videos/%s/download".formatted(videoId))
                     .then().statusCode(409);
         }
@@ -124,14 +144,30 @@ class VideoApiEndToEndTest {
             assertEquals("COMPLETED", awaitStatus(videoId, "COMPLETED"));
         }
 
-        given().header("X-Owner-Id", "rm999999")
+        given().auth().oauth2(intruderToken)
                 .when().get("/videos/%s/download".formatted(videoId))
                 .then().statusCode(403);
     }
 
+    // 201 ou 409: a base do PlatformResource e compartilhada entre classes de teste, e a suite
+    // BDD ja cadastra os mesmos dois usuarios. E a mesma tolerancia que o runner precisa ter.
+    private static String registerAndLogin(String username) {
+        given().contentType(ContentType.JSON)
+                .body("{\"username\":\"%s\",\"email\":\"%s@fiap.com.br\",\"password\":\"segredo123\"}"
+                        .formatted(username, username))
+                .when().post("/auth/register")
+                .then().statusCode(anyOf(is(201), is(409)));
+
+        return given().contentType(ContentType.JSON)
+                .body("{\"username\":\"%s\",\"password\":\"segredo123\"}".formatted(username))
+                .when().post("/auth/login")
+                .then().statusCode(200)
+                .extract().path("accessToken");
+    }
+
     private Map<String, Object> requestUpload() {
         return given().contentType(ContentType.JSON)
-                .header("X-Owner-Id", OWNER)
+                .auth().oauth2(ownerToken)
                 .body("{\"filename\":\"palestra.mp4\",\"contentType\":\"video/mp4\"}")
                 .when().post("/videos")
                 .then().statusCode(202)
@@ -149,14 +185,14 @@ class VideoApiEndToEndTest {
     }
 
     private String complete(String videoId) {
-        return given().header("X-Owner-Id", OWNER)
+        return given().auth().oauth2(ownerToken)
                 .when().post("/videos/%s/complete".formatted(videoId))
                 .then().statusCode(202)
                 .extract().path("status");
     }
 
     private String download(String videoId) throws Exception {
-        String url = given().header("X-Owner-Id", OWNER)
+        String url = given().auth().oauth2(ownerToken)
                 .when().get("/videos/%s/download".formatted(videoId))
                 .then().statusCode(200)
                 .extract().path("downloadUrl");
@@ -170,7 +206,7 @@ class VideoApiEndToEndTest {
 
     @SuppressWarnings("unchecked")
     private Map<String, Object> findVideo(String videoId) {
-        return given().header("X-Owner-Id", OWNER)
+        return given().auth().oauth2(ownerToken)
                 .when().get("/videos")
                 .then().statusCode(200)
                 .extract().jsonPath()

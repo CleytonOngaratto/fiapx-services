@@ -1,4 +1,4 @@
-package br.com.fiap.fiapx.video.infrastructure.wiring;
+package br.com.fiap.fiapx.shared.infrastructure.wiring;
 
 import com.adobe.testing.s3mock.testcontainers.S3MockContainer;
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager;

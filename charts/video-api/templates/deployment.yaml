@@ -26,6 +26,11 @@ spec:
         runAsUser: 1001
         runAsGroup: 1001
         fsGroup: 1001
+      volumes:
+        - name: jwt-keys
+          secret:
+            secretName: {{ .Values.jwt.secretName }}
+            defaultMode: {{ .Values.jwt.defaultMode }}
       containers:
         - name: video-api
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -37,6 +42,10 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: jwt-keys
+              mountPath: {{ .Values.jwt.mountPath }}
+              readOnly: true
           lifecycle:
             preStop:
               exec:

@@ -11,7 +11,12 @@ target/
 
 .env
 .env.local
-*.pem
+# O par RSA do JWT: em producao vem de Secret montado como volume; em dev fica em ./secrets/,
+# gerado por script. O par de src/test/resources/ e OUTRO, descartavel, e segue versionado de
+# proposito: os testes assinam offline com ele. Um *.pem solto aqui o engoliria em silencio, e a
+# CI quebraria com "key not found", que parece erro de config do Quarkus.
+/secrets/
+**/src/main/resources/*.pem
 *.p8
 *.key
 

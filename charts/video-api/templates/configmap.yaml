@@ -31,3 +31,12 @@ data:
   FIAPX_S3_BUCKET_ZIPS: "{{ .Values.storage.bucketZips }}"
   FIAPX_S3_UPLOAD_TTL_SECONDS: "{{ .Values.storage.uploadTtlSeconds }}"
   FIAPX_S3_DOWNLOAD_TTL_SECONDS: "{{ .Values.storage.downloadTtlSeconds }}"
+
+  # mp.jwt.* e smallrye.jwt.* sao MP Config de RUNTIME, logo env funciona. As de
+  # quarkus.smallrye-openapi.* NAO entram aqui: sao BUILD_TIME, assadas na imagem, e env em
+  # runtime seria ignorada em silencio, fingindo ser ajustavel.
+  MP_JWT_VERIFY_PUBLICKEY_LOCATION: "file://{{ .Values.jwt.mountPath }}/publicKey.pem"
+  MP_JWT_VERIFY_ISSUER: "{{ .Values.jwt.issuer }}"
+  SMALLRYE_JWT_SIGN_KEY_LOCATION: "file://{{ .Values.jwt.mountPath }}/privateKey.pem"
+  SMALLRYE_JWT_NEW_TOKEN_ISSUER: "{{ .Values.jwt.issuer }}"
+  SMALLRYE_JWT_NEW_TOKEN_LIFESPAN: "{{ .Values.jwt.lifespanSeconds }}"

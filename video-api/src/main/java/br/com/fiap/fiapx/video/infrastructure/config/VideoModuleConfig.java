@@ -16,6 +16,7 @@ import br.com.fiap.fiapx.video.usecase.port.out.EventSerializerPort;
 import br.com.fiap.fiapx.video.usecase.port.out.InboxPort;
 import br.com.fiap.fiapx.video.usecase.port.out.ObjectStoragePort;
 import br.com.fiap.fiapx.video.usecase.port.out.OutboxPort;
+import br.com.fiap.fiapx.video.usecase.port.out.UploadRequestPort;
 import br.com.fiap.fiapx.video.usecase.port.out.VideoRepositoryPort;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
@@ -26,16 +27,11 @@ public class VideoModuleConfig {
 
     @Produces
     @ApplicationScoped
-    public Clock clock() {
-        return Clock.systemUTC();
-    }
-
-    @Produces
-    @ApplicationScoped
     public RequestUploadUseCase requestUpload(ObjectStoragePort storage,
                                               VideoRepositoryPort videos,
+                                              UploadRequestPort uploads,
                                               Clock clock) {
-        return new RequestUploadInteractor(storage, videos, clock);
+        return new RequestUploadInteractor(storage, videos, uploads, clock);
     }
 
     @Produces
