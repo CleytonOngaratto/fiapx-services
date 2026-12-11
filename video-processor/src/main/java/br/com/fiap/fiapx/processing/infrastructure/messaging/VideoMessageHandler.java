@@ -12,8 +12,10 @@ import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.Delivery;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.TimeoutException;
 import org.jboss.logging.Logger;
 
 public class VideoMessageHandler {
@@ -27,11 +29,14 @@ public class VideoMessageHandler {
     private final ProcessVideoUseCase useCase;
     private final ObjectMapper objectMapper;
     private final int maxAttempts;
+    private final Duration confirmTimeout;
 
-    public VideoMessageHandler(ProcessVideoUseCase useCase, ObjectMapper objectMapper, int maxAttempts) {
+    public VideoMessageHandler(ProcessVideoUseCase useCase, ObjectMapper objectMapper,
+                               int maxAttempts, Duration confirmTimeout) {
         this.useCase = useCase;
         this.objectMapper = objectMapper;
         this.maxAttempts = maxAttempts;
+        this.confirmTimeout = confirmTimeout;
     }
 
     public void handle(Channel channel, Delivery delivery) throws IOException {
@@ -41,7 +46,7 @@ public class VideoMessageHandler {
 
         if (DeliveryAttempts.exhausted(rejections, maxAttempts)) {
             deadLetter(channel, delivery, rejections, "tentativas esgotadas");
-            channel.basicAck(deliveryTag, false);
+            ackAfterConfirms(channel, deliveryTag);
             return;
         }
 
@@ -51,7 +56,7 @@ public class VideoMessageHandler {
             ProcessVideoUseCase.Result result = useCase.process(new ProcessVideoUseCase.Command(
                     message.videoId(), message.ownerId(), message.sourceKey()));
             publishProcessed(channel, message, result);
-            channel.basicAck(deliveryTag, false);
+            ackAfterConfirms(channel, deliveryTag);
         } catch (ProcessingException e) {
             if (e.retryable()) {
                 LOG.warnf("falha recuperavel (%s): %s", e.errorCode(), e.getMessage());
@@ -62,11 +67,26 @@ public class VideoMessageHandler {
             // atrasa a notificacao do RF5 em 3 x o TTL do retry.
             publishFailed(channel, delivery, e.errorCode().name(), e.getMessage(), rejections + 1);
             republishToDeadLetter(channel, delivery);
-            channel.basicAck(deliveryTag, false);
+            ackAfterConfirms(channel, deliveryTag);
         } catch (IOException | RuntimeException e) {
             LOG.warnf("falha inesperada, devolvendo ao anel: %s", e.getMessage());
             channel.basicReject(deliveryTag, false);
         }
+    }
+
+    // Ack antes do confirm do broker perde o resultado sem sinal nenhum: a entrega sai da fila
+    // e a publicacao que ninguem confirmou pode nunca ter existido. O video ficaria preso em
+    // QUEUED para sempre, sem DLQ e sem o RF5.
+    private void ackAfterConfirms(Channel channel, long deliveryTag) throws IOException {
+        try {
+            channel.waitForConfirmsOrDie(confirmTimeout.toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("espera do confirm interrompida", e);
+        } catch (TimeoutException e) {
+            throw new IllegalStateException("broker nao confirmou dentro de " + confirmTimeout, e);
+        }
+        channel.basicAck(deliveryTag, false);
     }
 
     private void deadLetter(Channel channel, Delivery delivery, long rejections, String reason)
