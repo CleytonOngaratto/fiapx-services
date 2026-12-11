@@ -91,7 +91,8 @@ public class VideoMessageHandler {
 
     private void deadLetter(Channel channel, Delivery delivery, long rejections, String reason)
             throws IOException {
-        publishFailed(channel, delivery, ProcessingErrorCode.EXTRACTION_FAILED.name(), reason, rejections);
+        publishFailed(channel, delivery, ProcessingErrorCode.RETRIES_EXHAUSTED.name(),
+                reason, rejections);
         republishToDeadLetter(channel, delivery);
     }
 

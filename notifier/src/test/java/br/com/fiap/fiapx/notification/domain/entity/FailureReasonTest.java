@@ -13,6 +13,7 @@ class FailureReasonTest {
         assertTrue(FailureReason.describe("TOO_LONG").contains("duracao maxima"));
         assertTrue(FailureReason.describe("DOWNLOAD_FAILED").contains("ler o arquivo"));
         assertTrue(FailureReason.describe("EXTRACTION_FAILED").contains("extracao"));
+        assertTrue(FailureReason.describe("RETRIES_EXHAUSTED").contains("todas as tentativas"));
         assertTrue(FailureReason.describe("ARCHIVE_FAILED").contains("compactacao"));
         assertTrue(FailureReason.describe("UPLOAD_FAILED").contains("gravado"));
     }

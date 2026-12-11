@@ -6,7 +6,8 @@ public enum ProcessingErrorCode {
     DOWNLOAD_FAILED(true),
     EXTRACTION_FAILED(true),
     ARCHIVE_FAILED(true),
-    UPLOAD_FAILED(true);
+    UPLOAD_FAILED(true),
+    RETRIES_EXHAUSTED(false);
 
     private final boolean retryable;
 
