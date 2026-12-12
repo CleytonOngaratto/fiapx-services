@@ -40,6 +40,7 @@ class VideoMessageHandlerRingTest {
 
     private static final int MAX_ATTEMPTS = 3;
     private static final Duration RETRY_DELAY = Duration.ofSeconds(1);
+    private static final Duration CONFIRM_TIMEOUT = Duration.ofSeconds(5);
     private static final String PROCESSED_PROBE = "test.processed.probe";
     private static final String FAILED_PROBE = "test.failed.probe";
 
@@ -72,6 +73,7 @@ class VideoMessageHandlerRingTest {
     @BeforeEach
     void freshTopology() throws Exception {
         channel = connection.createChannel();
+        channel.confirmSelect();
         for (String queue : List.of(SUBMITTED_QUEUE, MessagingTopology.RETRY_QUEUE,
                 DEAD_LETTER_QUEUE, PROCESSED_PROBE, FAILED_PROBE)) {
             channel.queueDelete(queue);
@@ -92,7 +94,7 @@ class VideoMessageHandlerRingTest {
             throw new ProcessingException(ProcessingErrorCode.EXTRACTION_FAILED, "ffmpeg quebrou");
         };
 
-        consumeWith(new VideoMessageHandler(alwaysFails, MAPPER, MAX_ATTEMPTS),
+        consumeWith(new VideoMessageHandler(alwaysFails, MAPPER, MAX_ATTEMPTS, CONFIRM_TIMEOUT),
                 observedCounts, reachedDlq, MAX_ATTEMPTS + 1);
         publishSubmitted();
 
@@ -115,7 +117,8 @@ class VideoMessageHandlerRingTest {
             throw new ProcessingException(ProcessingErrorCode.NOT_A_VIDEO, "sem stream de video");
         };
 
-        consumeWith(new VideoMessageHandler(notAVideo, MAPPER, MAX_ATTEMPTS), observedCounts, done, 1);
+        consumeWith(new VideoMessageHandler(notAVideo, MAPPER, MAX_ATTEMPTS, CONFIRM_TIMEOUT),
+                observedCounts, done, 1);
         publishSubmitted();
 
         assertTrue(done.await(30, TimeUnit.SECONDS), "a mensagem nunca foi finalizada");
@@ -134,7 +137,8 @@ class VideoMessageHandlerRingTest {
         ProcessVideoUseCase succeeds = command ->
                 new ProcessVideoUseCase.Result("zips/rm368677/v1/frames.zip", 25, 10_485_760L, false);
 
-        consumeWith(new VideoMessageHandler(succeeds, MAPPER, MAX_ATTEMPTS), observedCounts, done, 1);
+        consumeWith(new VideoMessageHandler(succeeds, MAPPER, MAX_ATTEMPTS, CONFIRM_TIMEOUT),
+                observedCounts, done, 1);
         publishSubmitted();
 
         assertTrue(done.await(30, TimeUnit.SECONDS), "a mensagem nunca foi confirmada");

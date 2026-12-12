@@ -11,9 +11,10 @@ public final class FailureReason {
             "NOT_A_VIDEO", "O arquivo enviado nao contem uma trilha de video.",
             "TOO_LONG", "O video excede a duracao maxima aceita para processamento.",
             "DOWNLOAD_FAILED", "Nao foi possivel ler o arquivo enviado no armazenamento.",
-            "EXTRACTION_FAILED", "A extracao dos quadros falhou depois de varias tentativas.",
+            "EXTRACTION_FAILED", "A extracao dos quadros do video falhou.",
             "ARCHIVE_FAILED", "Os quadros foram extraidos, mas a compactacao falhou.",
-            "UPLOAD_FAILED", "O pacote de quadros nao pudo ser gravado no armazenamento.");
+            "UPLOAD_FAILED", "O pacote de quadros nao pudo ser gravado no armazenamento.",
+            "RETRIES_EXHAUSTED", "O processamento falhou em todas as tentativas permitidas.");
 
     private static final String UNKNOWN = "O processamento falhou por um erro inesperado.";
 

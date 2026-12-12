@@ -36,6 +36,9 @@ public class VideoSubmittedConsumer {
     @ConfigProperty(name = "fiapx.rabbitmq.max-attempts")
     int maxAttempts;
 
+    @ConfigProperty(name = "fiapx.rabbitmq.confirm-timeout")
+    Duration confirmTimeout;
+
     @ConfigProperty(name = "fiapx.rabbitmq.prefetch")
     int prefetch;
 
@@ -49,9 +52,11 @@ public class VideoSubmittedConsumer {
             LOG.info("consumidor desligado por configuracao");
             return;
         }
-        VideoMessageHandler handler = new VideoMessageHandler(useCase, objectMapper, maxAttempts);
+        VideoMessageHandler handler =
+                new VideoMessageHandler(useCase, objectMapper, maxAttempts, confirmTimeout);
         try {
             channel = connection.createChannel();
+            channel.confirmSelect();
             MessagingTopology.declare(channel, retryDelay);
             channel.basicQos(prefetch);
             channel.basicConsume(MessagingTopology.SUBMITTED_QUEUE, false,
