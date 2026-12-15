@@ -45,6 +45,7 @@ broker:
   # O MESMO valor do chart do video-processor. TTL divergente na fila do anel faz o
   # queueDeclare falhar com 406 PRECONDITION_FAILED e fecha o canal de quem declarar depois.
   retryDelay: PT30S
+  maxAttempts: 3
 
 outbox:
   pollInterval: 1s

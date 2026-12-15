@@ -31,6 +31,12 @@ public class VideoResultConsumer {
     @ConfigProperty(name = "fiapx.rabbitmq.retry-delay")
     Duration retryDelay;
 
+    @ConfigProperty(name = "fiapx.rabbitmq.confirm-timeout")
+    Duration confirmTimeout;
+
+    @ConfigProperty(name = "fiapx.rabbitmq.max-attempts")
+    int maxAttempts;
+
     @ConfigProperty(name = "fiapx.rabbitmq.prefetch")
     int prefetch;
 
@@ -38,6 +44,7 @@ public class VideoResultConsumer {
     boolean enabled;
 
     private Channel channel;
+    private VideoResultDispatcher dispatcher;
 
     void onStart(@Observes StartupEvent event) {
         if (!enabled) {
@@ -47,7 +54,11 @@ public class VideoResultConsumer {
         try {
             channel = connection.createChannel();
             MessagingTopology.declare(channel, retryDelay);
+            // O confirmSelect do EventPublisher e de OUTRO canal e nao cobre este: sem ele a
+            // republicacao no anel pode nunca ter acontecido com o ack ja entregue.
+            channel.confirmSelect();
             channel.basicQos(prefetch);
+            dispatcher = new VideoResultDispatcher(maxAttempts, confirmTimeout);
             channel.basicConsume(MessagingTopology.RESULTS_QUEUE, false,
                     (tag, delivery) -> consume(delivery),
                     tag -> LOG.warnf("consumidor %s cancelado pelo broker", tag));
@@ -60,14 +71,14 @@ public class VideoResultConsumer {
     private void consume(Delivery delivery) throws IOException {
         long deliveryTag = delivery.getEnvelope().getDeliveryTag();
         try {
-            handler.handle(delivery.getEnvelope().getRoutingKey(), delivery.getBody());
+            handler.handle(VideoResultDispatcher.routingKey(delivery), delivery.getBody());
             channel.basicAck(deliveryTag, false);
         } catch (MalformedResultException e) {
             LOG.errorf("resultado descartado: %s", e.getMessage());
             channel.basicAck(deliveryTag, false);
         } catch (RuntimeException e) {
-            LOG.warnf("falha ao aplicar resultado, devolvendo a fila: %s", e.getMessage());
-            channel.basicNack(deliveryTag, false, true);
+            LOG.warnf("falha ao aplicar resultado, devolvendo ao anel: %s", e.getMessage());
+            dispatcher.retryOrDeadLetter(channel, delivery);
         }
     }
 
