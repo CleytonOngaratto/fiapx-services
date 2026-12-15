@@ -13,6 +13,7 @@
     <module>video-api</module>
     <module>video-processor</module>
     <module>notifier</module>
+    <module>coverage</module>
   </modules>
 
   <properties>

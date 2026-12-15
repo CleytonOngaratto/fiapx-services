@@ -13,6 +13,7 @@ data:
   FIAPX_RABBITMQ_PORT: "{{ .Values.broker.port }}"
   FIAPX_RABBITMQ_USERNAME: "{{ .Values.broker.username }}"
   FIAPX_RABBITMQ_RETRY_DELAY: "{{ .Values.broker.retryDelay }}"
+  FIAPX_RABBITMQ_MAX_ATTEMPTS: "{{ .Values.broker.maxAttempts }}"
 
   FIAPX_OUTBOX_POLL_INTERVAL: "{{ .Values.outbox.pollInterval }}"
   FIAPX_OUTBOX_BATCH_SIZE: "{{ .Values.outbox.batchSize }}"

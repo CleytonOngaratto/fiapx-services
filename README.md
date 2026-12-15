@@ -68,7 +68,9 @@ bucket, no storage.
 
 ## Testes
 
-`./mvnw clean verify` roda tudo e aplica o gate de cobertura (**LINE ≥ 80% por módulo**).
+`./mvnw clean verify` roda tudo e aplica o gate de cobertura (**LINE ≥ 80% por módulo**). O módulo
+`coverage` não tem código: ele só soma os relatórios dos três num único, em
+`coverage/target/site/jacoco-aggregate/`.
 
 O adapter de storage **não é mockado**: `S3ObjectStorageGatewayTest` sobe um S3 real com
 Testcontainers e prova que a URL assinada **aceita o PUT** e que o objeto passa a existir. Mockar o
