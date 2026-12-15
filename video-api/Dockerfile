@@ -7,6 +7,7 @@ COPY mvnw pom.xml ./
 COPY video-api/pom.xml video-api/
 COPY video-processor/pom.xml video-processor/
 COPY notifier/pom.xml notifier/
+COPY coverage/pom.xml coverage/
 RUN ./mvnw -B -ntp -pl video-api -am -DskipTests dependency:go-offline
 COPY video-api/src/ video-api/src/
 RUN ./mvnw -B -ntp -pl video-api -am -DskipTests clean package

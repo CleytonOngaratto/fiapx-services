@@ -42,7 +42,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: jacoco
-          path: '**/target/site/jacoco/'
+          path: '**/target/site/jacoco*/'
           retention-days: 7
 
   charts:
