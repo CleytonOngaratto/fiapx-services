@@ -11,6 +11,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -93,6 +94,16 @@ class S3ObjectStorageGatewayTest {
         String key = "zips/rm368677/v6/frames.zip";
         client.putObject(PutObjectRequest.builder().bucket(ZIPS).key(key).build(),
                 RequestBody.fromString("zip de worker anterior a anotacao"));
+
+        assertEquals(0, gateway().describe(key).orElseThrow().frameCount());
+    }
+
+    @Test
+    void an_unreadable_frame_count_annotation_reports_no_frames() {
+        String key = "zips/rm368677/v7/frames.zip";
+        client.putObject(PutObjectRequest.builder().bucket(ZIPS).key(key)
+                .metadata(Map.of("frame-count", "vinte-e-cinco")).build(),
+                RequestBody.fromString("anotacao ilegivel"));
 
         assertEquals(0, gateway().describe(key).orElseThrow().frameCount());
     }

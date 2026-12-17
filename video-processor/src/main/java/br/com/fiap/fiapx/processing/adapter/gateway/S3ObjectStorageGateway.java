@@ -66,17 +66,12 @@ public class S3ObjectStorageGateway implements ObjectStoragePort {
                 ObjectExpiration.parse(response.expiration())));
     }
 
-    // O S3 devolve a metadata do usuario em minuscula e sem o prefixo x-amz-meta-. Zip gravado
-    // por worker anterior a esta anotacao nao traz o campo, e ai 0 e o unico valor que podemos
-    // afirmar: e o mesmo que a reentrega ja reportava, nao uma regressao nova.
+    // O S3 devolve a metadata do usuario em minuscula e sem o prefixo x-amz-meta-, e
+    // Integer.parseInt(null) lanca NumberFormatException em vez de NullPointerException: zip
+    // gravado por worker anterior a esta anotacao chega aqui pelo mesmo caminho do valor ilegivel.
     private static int frameCountOf(HeadObjectResponse response) {
-        Map<String, String> metadata = response.metadata();
-        String value = metadata == null ? null : metadata.get(FRAME_COUNT_METADATA);
-        if (value == null) {
-            return 0;
-        }
         try {
-            return Integer.parseInt(value);
+            return Integer.parseInt(response.metadata().get(FRAME_COUNT_METADATA));
         } catch (NumberFormatException e) {
             return 0;
         }

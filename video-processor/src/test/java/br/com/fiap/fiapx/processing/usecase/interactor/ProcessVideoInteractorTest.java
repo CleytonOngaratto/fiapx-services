@@ -2,6 +2,7 @@ package br.com.fiap.fiapx.processing.usecase.interactor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -124,6 +125,33 @@ class ProcessVideoInteractorTest {
                 () -> interactor.process(COMMAND));
 
         assertEquals(ProcessingErrorCode.UPLOAD_FAILED, error.errorCode());
+    }
+
+    @Test
+    void does_not_rewrap_a_download_failure_the_gateway_already_classified() {
+        doThrow(new ProcessingException(ProcessingErrorCode.DOWNLOAD_FAILED, "404 no bucket"))
+                .when(storage).download(anyString(), any());
+
+        ProcessingException error = assertThrows(ProcessingException.class,
+                () -> interactor.process(COMMAND));
+
+        assertEquals("404 no bucket", error.getMessage());
+        assertNull(error.getCause());
+    }
+
+    @Test
+    void does_not_rewrap_an_upload_failure_the_gateway_already_classified() {
+        when(extractor.probe(any())).thenReturn(new VideoProbe(854, 480, 25.0, true));
+        when(extractor.extractFrames(any(), any())).thenReturn(25);
+        when(archiver.archive(any(), any())).thenReturn(10_000L);
+        doThrow(new ProcessingException(ProcessingErrorCode.UPLOAD_FAILED, "bucket cheio"))
+                .when(storage).upload(any(), anyString(), anyString(), anyInt());
+
+        ProcessingException error = assertThrows(ProcessingException.class,
+                () -> interactor.process(COMMAND));
+
+        assertEquals("bucket cheio", error.getMessage());
+        assertNull(error.getCause());
     }
 
     @Test
