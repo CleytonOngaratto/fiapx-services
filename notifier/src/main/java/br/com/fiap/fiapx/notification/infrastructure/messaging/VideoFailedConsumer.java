@@ -10,6 +10,7 @@ import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.concurrent.TimeoutException;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jboss.logging.Logger;
@@ -25,6 +26,15 @@ public class VideoFailedConsumer {
     @Inject
     VideoFailedHandler handler;
 
+    @ConfigProperty(name = "fiapx.rabbitmq.retry-delay")
+    Duration retryDelay;
+
+    @ConfigProperty(name = "fiapx.rabbitmq.confirm-timeout")
+    Duration confirmTimeout;
+
+    @ConfigProperty(name = "fiapx.rabbitmq.max-attempts")
+    int maxAttempts;
+
     @ConfigProperty(name = "fiapx.rabbitmq.prefetch")
     int prefetch;
 
@@ -32,6 +42,7 @@ public class VideoFailedConsumer {
     boolean enabled;
 
     private Channel channel;
+    private VideoFailedDispatcher dispatcher;
 
     void onStart(@Observes StartupEvent event) {
         if (!enabled) {
@@ -40,8 +51,12 @@ public class VideoFailedConsumer {
         }
         try {
             channel = connection.createChannel();
-            MessagingTopology.declare(channel);
+            MessagingTopology.declare(channel, retryDelay);
+            // Sem confirmSelect a republicacao no anel pode nunca ter acontecido com o ack ja
+            // entregue, e o aviso de falha do RF5 some sem deixar rastro.
+            channel.confirmSelect();
             channel.basicQos(prefetch);
+            dispatcher = new VideoFailedDispatcher(maxAttempts, confirmTimeout);
             channel.basicConsume(MessagingTopology.NOTIFICATIONS_QUEUE, false,
                     (tag, delivery) -> consume(delivery),
                     tag -> LOG.warnf("consumidor %s cancelado pelo broker", tag));
@@ -61,8 +76,8 @@ public class VideoFailedConsumer {
             LOG.errorf("evento de falha descartado: %s", e.getMessage());
             channel.basicAck(deliveryTag, false);
         } catch (RuntimeException e) {
-            LOG.warnf("falha ao enviar o e-mail, devolvendo a fila: %s", e.getMessage());
-            channel.basicNack(deliveryTag, false, true);
+            LOG.warnf("falha ao enviar o e-mail, devolvendo ao anel: %s", e.getMessage());
+            dispatcher.retryOrDeadLetter(channel, delivery);
         }
     }
 

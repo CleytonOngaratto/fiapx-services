@@ -9,6 +9,8 @@ data:
   FIAPX_RABBITMQ_PORT: "{{ .Values.broker.port }}"
   FIAPX_RABBITMQ_USERNAME: "{{ .Values.broker.username }}"
   FIAPX_RABBITMQ_PREFETCH: "{{ .Values.broker.prefetch }}"
+  FIAPX_RABBITMQ_RETRY_DELAY: "{{ .Values.broker.retryDelay }}"
+  FIAPX_RABBITMQ_MAX_ATTEMPTS: "{{ .Values.broker.maxAttempts }}"
   FIAPX_RABBITMQ_CONSUMER_ENABLED: "true"
 
   FIAPX_NOTIFIER_RECIPIENT_DOMAIN: "{{ .Values.mail.recipientDomain }}"

@@ -27,6 +27,10 @@ broker:
   username: fiapx
   password: fiapx
   prefetch: 4
+  # Anel proprio do notifier: nao precisa casar com o retryDelay dos outros dois charts,
+  # porque nenhum outro servico declara a video.failed.notifications.retry.
+  retryDelay: PT30S
+  maxAttempts: 3
 
 mail:
   host: mailpit
