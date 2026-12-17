@@ -53,6 +53,9 @@ public class VideoJpaEntity {
     @Column(name = "zip_size_bytes")
     private Long zipSizeBytes;
 
+    @Column(name = "zip_expires_at")
+    private Instant zipExpiresAt;
+
     @Column(name = "error_code")
     private String errorCode;
 

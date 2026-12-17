@@ -40,6 +40,7 @@ class VideoApiEndToEndTest {
 
     private static final String OWNER = "rm368677";
     private static final String INTRUDER = "rm999999";
+    private static final String ZIP_EXPIRES_AT = "2026-12-14T00:00:00Z";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private static String ownerToken;
@@ -78,6 +79,7 @@ class VideoApiEndToEndTest {
             assertEquals(videoId, submitted.get("videoId"));
             assertEquals(OWNER, submitted.get("ownerId"));
             assertEquals("videos/%s/%s/source.mp4".formatted(OWNER, videoId), submitted.get("sourceKey"));
+            assertEquals(OWNER + "@fiap.com.br", submitted.get("recipientEmail"));
 
             assertEquals("QUEUED", awaitStatus(videoId, "QUEUED"));
             assertNull(channel.basicGet(MessagingTopology.SUBMITTED_QUEUE, true),
@@ -91,6 +93,9 @@ class VideoApiEndToEndTest {
             assertEquals(zipKey, video.get("zipKey"));
             assertEquals(25, video.get("frameCount"));
             assertEquals(7340032, ((Number) video.get("zipSizeBytes")).intValue());
+            assertEquals(ZIP_EXPIRES_AT, video.get("zipExpiresAt"));
+            assertNull(video.get("framesDone"));
+            assertNull(video.get("framesTotal"));
 
             publishProcessed(channel, "m-" + videoId, videoId, "zips/outro/frames.zip", 99, 1L);
             publishFailed(channel, "f-" + videoId, videoId);
@@ -246,6 +251,7 @@ class VideoApiEndToEndTest {
                 "zipKey", zipKey,
                 "frameCount", frameCount,
                 "zipSizeBytes", zipSizeBytes,
+                "zipExpiresAt", ZIP_EXPIRES_AT,
                 "processedAt", Instant.now().toString()));
     }
 

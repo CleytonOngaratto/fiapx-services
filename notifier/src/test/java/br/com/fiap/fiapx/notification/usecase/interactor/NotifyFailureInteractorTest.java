@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import br.com.fiap.fiapx.notification.domain.entity.FailureNotice;
@@ -27,7 +28,7 @@ class NotifyFailureInteractorTest {
         when(recipients.emailOf("rm368677")).thenReturn("rm368677@fiapx.local");
 
         interactor.notifyFailure(new FailureNotice(
-                VIDEO_ID, "rm368677", "NOT_A_VIDEO", "nenhum stream de video", 3, NOW));
+                VIDEO_ID, "rm368677", null, "NOT_A_VIDEO", "nenhum stream de video", 3, NOW));
 
         MailSenderPort.Message sent = captureMail();
         assertEquals("rm368677@fiapx.local", sent.to());
@@ -44,7 +45,7 @@ class NotifyFailureInteractorTest {
     void an_unknown_code_still_produces_a_readable_mail() {
         when(recipients.emailOf("rm1")).thenReturn("rm1@fiapx.local");
 
-        interactor.notifyFailure(new FailureNotice(VIDEO_ID, "rm1", "SEI_LA", null, 1, null));
+        interactor.notifyFailure(new FailureNotice(VIDEO_ID, "rm1", null, "SEI_LA", null, 1, null));
 
         MailSenderPort.Message sent = captureMail();
         assertTrue(sent.body().contains("erro inesperado"));
@@ -55,9 +56,30 @@ class NotifyFailureInteractorTest {
     void a_notice_without_an_error_code_names_it_as_unknown() {
         when(recipients.emailOf("rm1")).thenReturn("rm1@fiapx.local");
 
-        interactor.notifyFailure(new FailureNotice(VIDEO_ID, "rm1", null, "estourou", 2, NOW));
+        interactor.notifyFailure(new FailureNotice(VIDEO_ID, "rm1", null, null, "estourou", 2, NOW));
 
         assertTrue(captureMail().body().contains("Codigo do erro: desconhecido"));
+    }
+
+    @Test
+    void prefers_the_address_that_travelled_in_the_event() {
+        interactor.notifyFailure(new FailureNotice(
+                VIDEO_ID, "rm368677", "cadastrado@gmail.com", "NOT_A_VIDEO", "sem video", 1, NOW));
+
+        assertEquals("cadastrado@gmail.com", captureMail().to());
+        verifyNoInteractions(recipients);
+    }
+
+    // A fila do broker e persistida: mensagem publicada antes do claim do JWT chega sem o campo,
+    // e deixar de notificar por isso seria perder o RF5 em vez de degradar o endereco.
+    @Test
+    void falls_back_to_the_derived_address_when_the_event_carries_a_blank_one() {
+        when(recipients.emailOf("rm368677")).thenReturn("rm368677@fiapx.local");
+
+        interactor.notifyFailure(new FailureNotice(
+                VIDEO_ID, "rm368677", "   ", "NOT_A_VIDEO", "sem video", 1, NOW));
+
+        assertEquals("rm368677@fiapx.local", captureMail().to());
     }
 
     private MailSenderPort.Message captureMail() {

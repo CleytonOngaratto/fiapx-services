@@ -83,7 +83,7 @@ class GetZipDownloadInteractorTest {
 
     private UUID givenCompleted() {
         UUID videoId = givenQueued();
-        videos.save(videos.findById(videoId).orElseThrow().processed(ZIP_KEY, 25, 1024L, NOW));
+        videos.save(videos.findById(videoId).orElseThrow().processed(ZIP_KEY, 25, 1024L, null, NOW));
         return videoId;
     }
 }

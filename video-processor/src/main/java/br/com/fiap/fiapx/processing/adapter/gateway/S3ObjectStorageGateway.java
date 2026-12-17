@@ -3,6 +3,7 @@ package br.com.fiap.fiapx.processing.adapter.gateway;
 import br.com.fiap.fiapx.processing.usecase.port.out.ObjectStoragePort;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.nio.file.Path;
+import java.time.Instant;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -11,6 +12,7 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 
 // O worker NAO tem metodo de remocao, e isso e deliberado: se ele apagasse o video de entrada
 // depois de processar e o ack se perdesse, a reentrega nao acharia a entrada e falharia para
@@ -40,12 +42,13 @@ public class S3ObjectStorageGateway implements ObjectStoragePort {
     }
 
     @Override
-    public void upload(Path source, String objectKey, String contentType) {
-        client.putObject(PutObjectRequest.builder()
+    public Instant upload(Path source, String objectKey, String contentType) {
+        PutObjectResponse response = client.putObject(PutObjectRequest.builder()
                 .bucket(zipsBucket)
                 .key(objectKey)
                 .contentType(contentType)
                 .build(), RequestBody.fromFile(source));
+        return ObjectExpiration.parse(response.expiration());
     }
 
     @Override
@@ -57,6 +60,12 @@ public class S3ObjectStorageGateway implements ObjectStoragePort {
     public long sizeOf(String objectKey) {
         HeadObjectResponse response = head(objectKey);
         return response == null ? 0L : response.contentLength();
+    }
+
+    @Override
+    public Instant expirationOf(String objectKey) {
+        HeadObjectResponse response = head(objectKey);
+        return response == null ? null : ObjectExpiration.parse(response.expiration());
     }
 
     private HeadObjectResponse head(String objectKey) {

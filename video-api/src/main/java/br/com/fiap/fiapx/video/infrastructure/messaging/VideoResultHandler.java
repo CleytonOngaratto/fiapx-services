@@ -8,6 +8,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import java.io.IOException;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.UUID;
 
 @ApplicationScoped
@@ -29,12 +31,26 @@ public class VideoResultHandler {
     }
 
     private void applyProcessed(VideoProcessedMessage message) {
-        applyResult.applyProcessed(
+        applyResult.applyProcessed(new ApplyProcessingResultUseCase.Processed(
                 required(message.messageId(), "messageId"),
                 videoId(message.videoId()),
                 required(message.zipKey(), "zipKey"),
                 message.frameCount(),
-                message.zipSizeBytes());
+                message.zipSizeBytes(),
+                zipExpiresAt(message.zipExpiresAt())));
+    }
+
+    // Expiracao ilegivel nao justifica perder o resultado: o zip existe, e a data e um
+    // enfeite do RF4. O S3Mock nem sequer anota expiracao, entao null aqui e o normal local.
+    private Instant zipExpiresAt(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return Instant.parse(value);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     private void applyFailed(VideoFailedMessage message) {

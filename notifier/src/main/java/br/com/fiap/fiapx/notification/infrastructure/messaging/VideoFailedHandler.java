@@ -25,6 +25,7 @@ public class VideoFailedHandler {
             notifyFailure.notifyFailure(new FailureNotice(
                     message.videoId(),
                     message.ownerId(),
+                    message.recipientEmail(),
                     message.errorCode(),
                     message.errorMessage(),
                     (int) message.attempts(),

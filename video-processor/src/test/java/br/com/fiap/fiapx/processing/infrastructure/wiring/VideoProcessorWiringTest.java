@@ -78,7 +78,8 @@ class VideoProcessorWiringTest {
             channel.queueBind(PROBE_QUEUE, WORK_EXCHANGE, PROCESSED_KEY);
 
             VideoSubmittedMessage message = new VideoSubmittedMessage(
-                    "m-" + videoId, videoId, "rm368677", sourceKey, Instant.now().toString());
+                    "m-" + videoId, videoId, "rm368677", sourceKey,
+                    "aluno@fiapx.local", Instant.now().toString());
             channel.basicPublish(WORK_EXCHANGE, SUBMITTED_KEY, null,
                     MAPPER.writeValueAsString(message).getBytes(StandardCharsets.UTF_8));
 

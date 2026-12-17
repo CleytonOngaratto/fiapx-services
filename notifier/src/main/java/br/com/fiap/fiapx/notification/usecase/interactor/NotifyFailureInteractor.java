@@ -19,9 +19,20 @@ public class NotifyFailureInteractor implements NotifyFailureUseCase {
     @Override
     public void notifyFailure(FailureNotice notice) {
         mail.send(new MailSenderPort.Message(
-                recipients.emailOf(notice.ownerId()),
+                recipientOf(notice),
                 "FIAP X: falha no processamento do video " + notice.videoId(),
                 body(notice)));
+    }
+
+    // O e-mail chega no proprio evento desde que o claim do JWT existe, mas a fila do broker
+    // e persistida: uma mensagem publicada antes disso ainda chega sem o campo, e perder a
+    // notificacao do RF5 por isso seria pior do que mandar para o endereco derivado.
+    private String recipientOf(FailureNotice notice) {
+        String declared = notice.recipientEmail();
+        if (declared == null || declared.isBlank()) {
+            return recipients.emailOf(notice.ownerId());
+        }
+        return declared;
     }
 
     private String body(FailureNotice notice) {

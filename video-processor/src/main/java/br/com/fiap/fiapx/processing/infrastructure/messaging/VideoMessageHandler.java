@@ -112,6 +112,7 @@ public class VideoMessageHandler {
                 result.zipKey(),
                 result.frameCount(),
                 result.zipSizeBytes(),
+                text(result.zipExpiresAt()),
                 Instant.now().toString());
         publish(channel, MessagingTopology.PROCESSED_KEY, event);
     }
@@ -123,6 +124,7 @@ public class VideoMessageHandler {
                 UUID.randomUUID().toString(),
                 message == null ? null : message.videoId(),
                 message == null ? null : message.ownerId(),
+                message == null ? null : message.recipientEmail(),
                 errorCode,
                 errorMessage,
                 attempts,
@@ -133,6 +135,10 @@ public class VideoMessageHandler {
     private void publish(Channel channel, String routingKey, Object event) throws IOException {
         channel.basicPublish(MessagingTopology.WORK_EXCHANGE, routingKey, JSON_PERSISTENT,
                 objectMapper.writeValueAsString(event).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String text(Instant value) {
+        return value == null ? null : value.toString();
     }
 
     private VideoSubmittedMessage readQuietly(Delivery delivery) {

@@ -5,5 +5,5 @@ import java.util.UUID;
 
 public interface CompleteUploadUseCase {
 
-    Video complete(UUID videoId, String ownerId);
+    Video complete(UUID videoId, String ownerId, String recipientEmail);
 }

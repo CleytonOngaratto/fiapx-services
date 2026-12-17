@@ -29,7 +29,7 @@ public class AuthenticateUserInteractor implements AuthenticateUserUseCase {
             throw new InvalidCredentialsException();
         }
 
-        TokenIssuerPort.AccessToken token = tokens.issueFor(user.username());
+        TokenIssuerPort.AccessToken token = tokens.issueFor(user.username(), user.email());
         return new Authentication(token.value(), token.expiresInSeconds());
     }
 }

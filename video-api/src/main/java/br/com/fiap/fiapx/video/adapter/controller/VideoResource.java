@@ -81,7 +81,9 @@ public class VideoResource {
     @APIResponse(responseCode = "404", description = "video inexistente")
     @APIResponse(responseCode = "409", description = "video nao esta aguardando upload")
     public Response complete(@PathParam("videoId") UUID videoId) {
-        return Response.accepted(VideoResponse.from(completeUpload.complete(videoId, ownerId()))).build();
+        return Response.accepted(
+                VideoResponse.from(completeUpload.complete(videoId, ownerId(), recipientEmail())))
+                .build();
     }
 
     @GET
@@ -110,5 +112,9 @@ public class VideoResource {
 
     private String ownerId() {
         return token.getSubject();
+    }
+
+    private String recipientEmail() {
+        return token.getClaim("email");
     }
 }

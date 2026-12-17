@@ -79,3 +79,9 @@ adapter provaria apenas que uma string foi gerada.
 ## API
 
 `video-api/docs/api/openapi.yaml` é **gerado pelo build**, não escrito à mão.
+
+O contrato de **mensageria** — exchanges, filas, routing keys, payload de cada evento e as regras de
+compatibilidade entre as cópias dos DTOs — vive em
+[`docs/arquitetura/catalogo-de-mensagens.md`](docs/arquitetura/catalogo-de-mensagens.md). Ele existe
+porque nenhuma biblioteca é compartilhada em runtime entre os serviços: cada um declara a própria
+cópia de cada DTO.

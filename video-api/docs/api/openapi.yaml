@@ -109,6 +109,14 @@ components:
         zipSizeBytes:
           type: integer
           format: int64
+        zipExpiresAt:
+          type: string
+        framesDone:
+          type: integer
+          format: int32
+        framesTotal:
+          type: integer
+          format: int32
         errorCode:
           type: string
         errorMessage:
