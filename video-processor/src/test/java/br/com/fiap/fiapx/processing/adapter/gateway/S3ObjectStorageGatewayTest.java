@@ -2,10 +2,10 @@ package br.com.fiap.fiapx.processing.adapter.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import br.com.fiap.fiapx.processing.usecase.port.out.ObjectStoragePort;
 import com.adobe.testing.s3mock.testcontainers.S3MockContainer;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -75,16 +75,26 @@ class S3ObjectStorageGatewayTest {
     }
 
     @Test
-    void uploads_the_archive_to_the_zips_bucket_and_reports_its_size() throws Exception {
+    void uploads_the_archive_and_reads_back_its_size_and_frame_count() throws Exception {
         Path archive = tempDir.resolve("frames.zip");
         Files.writeString(archive, "pacote-de-quadros");
         String key = "zips/rm368677/v2/frames.zip";
 
         S3ObjectStorageGateway gateway = gateway();
-        gateway.upload(archive, key, "application/zip");
+        gateway.upload(archive, key, "application/zip", 25);
 
-        assertTrue(gateway.exists(key));
-        assertEquals(Files.size(archive), gateway.sizeOf(key));
+        ObjectStoragePort.StoredArchive stored = gateway.describe(key).orElseThrow();
+        assertEquals(Files.size(archive), stored.sizeBytes());
+        assertEquals(25, stored.frameCount());
+    }
+
+    @Test
+    void an_archive_stored_without_the_annotation_reports_no_frames() {
+        String key = "zips/rm368677/v6/frames.zip";
+        client.putObject(PutObjectRequest.builder().bucket(ZIPS).key(key).build(),
+                RequestBody.fromString("zip de worker anterior a anotacao"));
+
+        assertEquals(0, gateway().describe(key).orElseThrow().frameCount());
     }
 
     // O S3Mock aceita e rele put-bucket-lifecycle-configuration e NAO aplica (medido 2026-12-04),
@@ -97,20 +107,12 @@ class S3ObjectStorageGatewayTest {
 
         S3ObjectStorageGateway gateway = gateway();
 
-        assertNull(gateway.upload(archive, key, "application/zip"));
-        assertNull(gateway.expirationOf(key));
+        assertNull(gateway.upload(archive, key, "application/zip", 25));
+        assertNull(gateway.describe(key).orElseThrow().expiresAt());
     }
 
     @Test
-    void an_absent_archive_has_no_expiration_either() {
-        assertNull(gateway().expirationOf("zips/rm368677/nao-existe/frames.zip"));
-    }
-
-    @Test
-    void an_absent_archive_is_reported_as_missing_with_size_zero() {
-        S3ObjectStorageGateway gateway = gateway();
-
-        assertFalse(gateway.exists("zips/rm368677/nao-existe/frames.zip"));
-        assertEquals(0L, gateway.sizeOf("zips/rm368677/nao-existe/frames.zip"));
+    void an_absent_archive_is_not_described() {
+        assertTrue(gateway().describe("zips/rm368677/nao-existe/frames.zip").isEmpty());
     }
 }

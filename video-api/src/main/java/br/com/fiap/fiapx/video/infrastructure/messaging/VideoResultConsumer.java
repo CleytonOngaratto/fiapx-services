@@ -74,8 +74,8 @@ public class VideoResultConsumer {
             handler.handle(VideoResultDispatcher.routingKey(delivery), delivery.getBody());
             channel.basicAck(deliveryTag, false);
         } catch (MalformedResultException e) {
-            LOG.errorf("resultado descartado: %s", e.getMessage());
-            channel.basicAck(deliveryTag, false);
+            LOG.errorf("resultado malformado, indo para a dlq: %s", e.getMessage());
+            dispatcher.deadLetter(channel, delivery);
         } catch (RuntimeException e) {
             LOG.warnf("falha ao aplicar resultado, devolvendo ao anel: %s", e.getMessage());
             dispatcher.retryOrDeadLetter(channel, delivery);
