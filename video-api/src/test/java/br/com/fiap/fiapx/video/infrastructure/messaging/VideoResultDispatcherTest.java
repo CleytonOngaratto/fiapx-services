@@ -2,6 +2,7 @@ package br.com.fiap.fiapx.video.infrastructure.messaging;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -135,6 +136,18 @@ class VideoResultDispatcherTest {
         assertThrows(IllegalStateException.class, () ->
                 dispatcher.retryOrDeadLetter(channel, delivery(MessagingTopology.PROCESSED_KEY, null)));
 
+        verify(channel, never()).basicAck(anyLong(), eq(false));
+    }
+
+    @Test
+    void restores_the_interrupt_flag_when_the_confirm_wait_is_interrupted() throws Exception {
+        doThrow(new InterruptedException("interrompido"))
+                .when(channel).waitForConfirmsOrDie(anyLong());
+
+        assertThrows(IllegalStateException.class, () ->
+                dispatcher.retryOrDeadLetter(channel, delivery(MessagingTopology.PROCESSED_KEY, null)));
+
+        assertTrue(Thread.interrupted(), "o flag de interrupcao foi engolido");
         verify(channel, never()).basicAck(anyLong(), eq(false));
     }
 
