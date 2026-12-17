@@ -25,7 +25,7 @@ Um exchange `direct` para o trabalho e dois para o anel de retry, todos **duráv
 | `video.submitted.dlq` | API **e** worker | `fiapx.videos.dlx` / `video.submitted` | nenhum |
 | `video.results` | API | `fiapx.videos` / `video.processed` **e** `/ video.failed` | **nenhum** |
 | `video.results.retry` | API | nenhuma (recebe por publicação explícita) | DLX `""` → `video.results` + `x-message-ttl` |
-| `video.results.dlq` | API | nenhuma | nenhum |
+| `video.results.dlq` | API | nenhuma (recebe por publicação explícita) | nenhum |
 | `video.failed.notifications` | notifier | `fiapx.videos` / `video.failed` | **nenhum** |
 | `video.failed.notifications.retry` | notifier | nenhuma | DLX `""` → `video.failed.notifications` + `x-message-ttl` |
 | `video.failed.notifications.dlq` | notifier | nenhuma | nenhum |
@@ -53,9 +53,10 @@ Três consequências que não são óbvias:
 | `video.processed` | `video-processor` | `video-api` |
 | `video.failed` | `video-processor` | `video-api` **e** `notifier` |
 
-**`video.processing` ainda não existe.** Ela entra na etapa D do B3, junto do `case` que a aplica —
-chave nova sem `case` é **descartada em silêncio** pelo `VideoResultHandler`, que trata
-`MalformedResultException`, loga e **acka**.
+**`video.processing` ainda não existe.** Ela entra na etapa D do B3, junto do `case` que a aplica.
+Chave sem `case` correspondente vira `MalformedResultException` no `VideoResultHandler`, e o
+`VideoResultConsumer` **republica a mensagem na `video.results.dlq`** antes de ackar: ela não volta ao
+anel — corpo ilegível não melhora numa segunda leitura — e **não se perde**.
 
 ## Payloads
 
@@ -86,7 +87,7 @@ Origem: `CompleteUploadInteractor`, `VideoSubmittedMessage` (worker).
 | `videoId` | string | não | UUID |
 | `ownerId` | string | não | |
 | `zipKey` | string | não | consumidor **rejeita** o evento sem ela |
-| `frameCount` | number | não | **0** quando o zip já existia (reentrega idempotente) |
+| `frameCount` | number | não | na reentrega idempotente vem da metadata `frame-count` do próprio zip; **0** só para zip gravado antes dessa anotação |
 | `zipSizeBytes` | number | não | |
 | `zipExpiresAt` | string | **sim** | ISO-8601, **aprendido do header, nunca recalculado** |
 | `processedAt` | string | não | ISO-8601 |
@@ -134,8 +135,8 @@ ler com cast estoura em runtime. Use `toString()`.
 3. **Campo novo nasce opcional.** A fila é persistida: mensagem publicada antes da mudança continua
    chegando sem ele, e o consumidor precisa funcionar nesse caso. É por isso que o `notifier` cai no
    endereço derivado de `ownerId` quando o `recipientEmail` não vem.
-4. **Chave nova e o `case` que a aplica entram no mesmo commit.** Caso contrário a mensagem é
-   descartada em silêncio.
+4. **Chave nova e o `case` que a aplica entram no mesmo commit.** Caso contrário a mensagem termina na
+   `video.results.dlq` — preservada para inspeção, mas o vídeo não fecha.
 5. **Mudar `x-message-ttl` exige mudar nos dois serviços que declaram a fila.** Senão, 406.
 
 ## O que o ambiente local não prova

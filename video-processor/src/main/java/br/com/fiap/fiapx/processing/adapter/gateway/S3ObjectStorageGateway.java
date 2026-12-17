@@ -4,6 +4,8 @@ import br.com.fiap.fiapx.processing.usecase.port.out.ObjectStoragePort;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -19,6 +21,8 @@ import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 // sempre. A retencao pertence ao video-api e as lifecycle rules do bucket.
 @ApplicationScoped
 public class S3ObjectStorageGateway implements ObjectStoragePort {
+
+    private static final String FRAME_COUNT_METADATA = "frame-count";
 
     private final S3Client client;
     private final String videosBucket;
@@ -42,30 +46,35 @@ public class S3ObjectStorageGateway implements ObjectStoragePort {
     }
 
     @Override
-    public Instant upload(Path source, String objectKey, String contentType) {
+    public Instant upload(Path source, String objectKey, String contentType, int frameCount) {
         PutObjectResponse response = client.putObject(PutObjectRequest.builder()
                 .bucket(zipsBucket)
                 .key(objectKey)
                 .contentType(contentType)
+                .metadata(Map.of(FRAME_COUNT_METADATA, Integer.toString(frameCount)))
                 .build(), RequestBody.fromFile(source));
         return ObjectExpiration.parse(response.expiration());
     }
 
     @Override
-    public boolean exists(String objectKey) {
-        return head(objectKey) != null;
+    public Optional<StoredArchive> describe(String objectKey) {
+        HeadObjectResponse response = head(objectKey);
+        if (response == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new StoredArchive(frameCountOf(response), response.contentLength(),
+                ObjectExpiration.parse(response.expiration())));
     }
 
-    @Override
-    public long sizeOf(String objectKey) {
-        HeadObjectResponse response = head(objectKey);
-        return response == null ? 0L : response.contentLength();
-    }
-
-    @Override
-    public Instant expirationOf(String objectKey) {
-        HeadObjectResponse response = head(objectKey);
-        return response == null ? null : ObjectExpiration.parse(response.expiration());
+    // O S3 devolve a metadata do usuario em minuscula e sem o prefixo x-amz-meta-, e
+    // Integer.parseInt(null) lanca NumberFormatException em vez de NullPointerException: zip
+    // gravado por worker anterior a esta anotacao chega aqui pelo mesmo caminho do valor ilegivel.
+    private static int frameCountOf(HeadObjectResponse response) {
+        try {
+            return Integer.parseInt(response.metadata().get(FRAME_COUNT_METADATA));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private HeadObjectResponse head(String objectKey) {

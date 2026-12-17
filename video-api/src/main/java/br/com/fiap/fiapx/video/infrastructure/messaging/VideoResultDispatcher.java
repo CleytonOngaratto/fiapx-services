@@ -43,6 +43,19 @@ public class VideoResultDispatcher {
         String queue = attempt >= maxAttempts
                 ? MessagingTopology.RESULTS_DEAD_LETTER_QUEUE
                 : MessagingTopology.RESULTS_RETRY_QUEUE;
+        publishAndAck(channel, delivery, queue, attempt);
+    }
+
+    // Corpo ilegivel nao melhora numa segunda leitura: mandar ao anel adiaria a mesma perda por
+    // maxAttempts voltas. A DLQ e o unico destino que preserva a mensagem para inspecao, e e o
+    // que o worker ja faz no caminho espelho.
+    public void deadLetter(Channel channel, Delivery delivery) throws IOException {
+        publishAndAck(channel, delivery, MessagingTopology.RESULTS_DEAD_LETTER_QUEUE,
+                attempts(delivery) + 1);
+    }
+
+    private void publishAndAck(Channel channel, Delivery delivery, String queue, long attempt)
+            throws IOException {
         channel.basicPublish(MessagingTopology.DEFAULT_EXCHANGE, queue,
                 propertiesWith(delivery, attempt), delivery.getBody());
         ackAfterConfirms(channel, delivery.getEnvelope().getDeliveryTag());
