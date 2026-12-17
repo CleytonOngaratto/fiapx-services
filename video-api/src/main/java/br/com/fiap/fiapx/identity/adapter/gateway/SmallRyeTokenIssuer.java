@@ -18,7 +18,7 @@ public class SmallRyeTokenIssuer implements TokenIssuerPort {
     }
 
     @Override
-    public AccessToken issueFor(String username) {
-        return new AccessToken(Jwt.subject(username).sign(), lifespanSeconds);
+    public AccessToken issueFor(String username, String email) {
+        return new AccessToken(Jwt.subject(username).claim("email", email).sign(), lifespanSeconds);
     }
 }

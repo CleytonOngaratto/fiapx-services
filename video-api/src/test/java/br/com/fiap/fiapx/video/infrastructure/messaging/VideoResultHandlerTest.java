@@ -3,8 +3,6 @@ package br.com.fiap.fiapx.video.infrastructure.messaging;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import br.com.fiap.fiapx.video.usecase.port.in.ApplyProcessingResultUseCase;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -28,9 +27,33 @@ class VideoResultHandlerTest {
         handler.handle(MessagingTopology.PROCESSED_KEY, body("""
                 {"messageId":"m-1","videoId":"%s","ownerId":"rm368677",
                  "zipKey":"zips/rm368677/x/frames.zip","frameCount":25,"zipSizeBytes":7340032,
+                 "zipExpiresAt":"2026-12-14T00:00:00Z",
                  "processedAt":"2026-12-03T12:00:00Z"}""".formatted(VIDEO_ID)));
 
-        verify(applyResult).applyProcessed("m-1", VIDEO_ID, "zips/rm368677/x/frames.zip", 25, 7340032L);
+        verify(applyResult).applyProcessed(new ApplyProcessingResultUseCase.Processed(
+                "m-1", VIDEO_ID, "zips/rm368677/x/frames.zip", 25, 7340032L,
+                Instant.parse("2026-12-14T00:00:00Z")));
+    }
+
+    @Test
+    void applies_a_processed_event_whose_expiration_the_storage_did_not_annotate() {
+        handler.handle(MessagingTopology.PROCESSED_KEY, body("""
+                {"messageId":"m-2","videoId":"%s","zipKey":"zips/x.zip","frameCount":1,
+                 "zipSizeBytes":1,"processedAt":"2026-12-03T12:00:00Z"}""".formatted(VIDEO_ID)));
+
+        verify(applyResult).applyProcessed(new ApplyProcessingResultUseCase.Processed(
+                "m-2", VIDEO_ID, "zips/x.zip", 1, 1L, null));
+    }
+
+    @Test
+    void an_unreadable_expiration_does_not_lose_the_result() {
+        handler.handle(MessagingTopology.PROCESSED_KEY, body("""
+                {"messageId":"m-3","videoId":"%s","zipKey":"zips/x.zip","frameCount":1,
+                 "zipSizeBytes":1,"zipExpiresAt":"Mon, 14 Dec 2026 00:00:00 GMT"}"""
+                .formatted(VIDEO_ID)));
+
+        verify(applyResult).applyProcessed(new ApplyProcessingResultUseCase.Processed(
+                "m-3", VIDEO_ID, "zips/x.zip", 1, 1L, null));
     }
 
     @Test
@@ -41,6 +64,18 @@ class VideoResultHandlerTest {
                  "failedAt":"2026-12-03T12:00:00Z"}""".formatted(VIDEO_ID)));
 
         verify(applyResult).applyFailed("f-1", VIDEO_ID, "NOT_A_VIDEO", "sem stream de video", 3);
+    }
+
+    // O worker publica recipientEmail no video.failed para o notifier, e a API consome a MESMA
+    // chave: se o ObjectMapper reprovasse campo desconhecido, toda falha viraria malformada.
+    @Test
+    void ignores_a_field_that_only_the_notifier_consumes() {
+        handler.handle(MessagingTopology.FAILED_KEY, body("""
+                {"messageId":"f-2","videoId":"%s","ownerId":"rm368677",
+                 "recipientEmail":"aluno@fiapx.local","errorCode":"NOT_A_VIDEO",
+                 "errorMessage":"sem stream de video","attempts":3}""".formatted(VIDEO_ID)));
+
+        verify(applyResult).applyFailed("f-2", VIDEO_ID, "NOT_A_VIDEO", "sem stream de video", 3);
     }
 
     @Test
@@ -83,7 +118,7 @@ class VideoResultHandlerTest {
                 () -> handler.handle(MessagingTopology.PROCESSED_KEY, body("""
                         {"messageId":"m-1","videoId":"%s","frameCount":1,"zipSizeBytes":1}"""
                         .formatted(VIDEO_ID))));
-        verify(applyResult, never()).applyProcessed(any(), any(), any(), anyInt(), anyLong());
+        verify(applyResult, never()).applyProcessed(any());
     }
 
     private VideoResultHandler handler() {

@@ -23,10 +23,10 @@ public class ApplyProcessingResultInteractor implements ApplyProcessingResultUse
     }
 
     @Override
-    public void applyProcessed(String messageId, UUID videoId, String zipKey,
-                               int frameCount, long zipSizeBytes) {
-        apply(messageId, videoId, VideoStatus.COMPLETED, video ->
-                video.processed(zipKey, frameCount, zipSizeBytes, Instant.now(clock)));
+    public void applyProcessed(Processed processed) {
+        apply(processed.messageId(), processed.videoId(), VideoStatus.COMPLETED, video ->
+                video.processed(processed.zipKey(), processed.frameCount(), processed.zipSizeBytes(),
+                        processed.zipExpiresAt(), Instant.now(clock)));
     }
 
     @Override

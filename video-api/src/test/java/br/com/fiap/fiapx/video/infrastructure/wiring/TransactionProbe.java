@@ -32,7 +32,7 @@ public class TransactionProbe {
     // RollbackException, e o teste passaria a afirmar o tipo de excecao do container.
     @Transactional
     public void completeThenFail(UUID videoId, String ownerId) {
-        completeUpload.complete(videoId, ownerId);
+        completeUpload.complete(videoId, ownerId, ownerId + "@fiapx.local");
         throw new DeliberateFailure();
     }
 

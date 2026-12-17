@@ -11,6 +11,7 @@ import br.com.fiap.fiapx.processing.usecase.port.out.FrameExtractorPort;
 import br.com.fiap.fiapx.processing.usecase.port.out.ObjectStoragePort;
 import br.com.fiap.fiapx.processing.usecase.port.out.WorkspacePort;
 import java.nio.file.Path;
+import java.time.Instant;
 
 public class ProcessVideoInteractor implements ProcessVideoUseCase {
 
@@ -38,7 +39,7 @@ public class ProcessVideoInteractor implements ProcessVideoUseCase {
     public Result process(Command command) {
         String zipKey = ObjectKeys.zipKey(command.ownerId(), command.videoId());
         if (storage.exists(zipKey)) {
-            return new Result(zipKey, 0, storage.sizeOf(zipKey), true);
+            return new Result(zipKey, 0, storage.sizeOf(zipKey), storage.expirationOf(zipKey), true);
         }
 
         Path root = workspace.create(command.videoId());
@@ -53,9 +54,9 @@ public class ProcessVideoInteractor implements ProcessVideoUseCase {
 
             int frameCount = extractor.extractFrames(source, frames);
             long zipSize = archiver.archive(frames, archive);
-            upload(archive, zipKey);
+            Instant zipExpiresAt = upload(archive, zipKey);
 
-            return new Result(zipKey, frameCount, zipSize, false);
+            return new Result(zipKey, frameCount, zipSize, zipExpiresAt, false);
         } finally {
             workspace.discard(root);
         }
@@ -72,9 +73,9 @@ public class ProcessVideoInteractor implements ProcessVideoUseCase {
         }
     }
 
-    private void upload(Path archive, String zipKey) {
+    private Instant upload(Path archive, String zipKey) {
         try {
-            storage.upload(archive, zipKey, ZIP_CONTENT_TYPE);
+            return storage.upload(archive, zipKey, ZIP_CONTENT_TYPE);
         } catch (ProcessingException e) {
             throw e;
         } catch (RuntimeException e) {

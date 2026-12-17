@@ -4,6 +4,7 @@ import java.time.Instant;
 
 public record FailureNotice(String videoId,
                             String ownerId,
+                            String recipientEmail,
                             String errorCode,
                             String errorMessage,
                             int attempts,

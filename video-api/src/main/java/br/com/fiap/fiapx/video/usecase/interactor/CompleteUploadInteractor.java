@@ -10,6 +10,7 @@ import br.com.fiap.fiapx.video.usecase.port.out.OutboxPort;
 import br.com.fiap.fiapx.video.usecase.port.out.VideoRepositoryPort;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -33,7 +34,7 @@ public class CompleteUploadInteractor implements CompleteUploadUseCase {
     }
 
     @Override
-    public Video complete(UUID videoId, String ownerId) {
+    public Video complete(UUID videoId, String ownerId, String recipientEmail) {
         Video video = videos.findById(videoId)
                 .orElseThrow(() -> new VideoNotFoundException(videoId));
         if (!video.ownedBy(ownerId)) {
@@ -48,12 +49,16 @@ public class CompleteUploadInteractor implements CompleteUploadUseCase {
 
         // O evento nasce na MESMA transacao da transicao de estado. Publicar daqui direto no
         // broker seria dual-write: o 202 poderia mentir se o publish falhasse depois do commit.
-        outbox.enqueue(videoId, SUBMITTED_ROUTING_KEY, serializer.toJson(Map.of(
-                "messageId", UUID.randomUUID().toString(),
-                "videoId", videoId.toString(),
-                "ownerId", ownerId,
-                "sourceKey", received.sourceKey(),
-                "submittedAt", now.toString())));
+        // LinkedHashMap e nao Map.of: o recipientEmail e nulo para token emitido antes do
+        // claim existir, e Map.of rejeita valor nulo com NullPointerException.
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("messageId", UUID.randomUUID().toString());
+        payload.put("videoId", videoId.toString());
+        payload.put("ownerId", ownerId);
+        payload.put("sourceKey", received.sourceKey());
+        payload.put("recipientEmail", recipientEmail);
+        payload.put("submittedAt", now.toString());
+        outbox.enqueue(videoId, SUBMITTED_ROUTING_KEY, serializer.toJson(payload));
 
         return received;
     }

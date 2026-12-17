@@ -16,16 +16,17 @@ class AuthenticateUserInteractorTest {
     private final InMemoryUserRepository users = new InMemoryUserRepository();
     private final ReversingPasswordHasher passwords = new ReversingPasswordHasher();
     private final AuthenticateUserInteractor interactor = new AuthenticateUserInteractor(
-            users, passwords, username -> new TokenIssuerPort.AccessToken("token-de-" + username, 3600));
+            users, passwords, (username, email) ->
+                    new TokenIssuerPort.AccessToken("token-de-" + username + "-para-" + email, 3600));
 
     @Test
-    void issues_a_token_whose_subject_is_the_username() {
+    void issues_a_token_for_the_username_and_the_registered_email() {
         register("rm368677", "segredo123");
 
         AuthenticateUserUseCase.Authentication authentication =
                 interactor.execute(new AuthenticateUserUseCase.Command("rm368677", "segredo123"));
 
-        assertEquals("token-de-rm368677", authentication.accessToken());
+        assertEquals("token-de-rm368677-para-rm368677@fiap.com.br", authentication.accessToken());
         assertEquals(3600, authentication.expiresInSeconds());
     }
 

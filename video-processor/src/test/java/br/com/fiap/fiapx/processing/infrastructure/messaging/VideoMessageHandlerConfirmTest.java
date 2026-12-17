@@ -39,7 +39,7 @@ class VideoMessageHandlerConfirmTest {
 
     private final Channel channel = mock(Channel.class);
     private final ProcessVideoUseCase succeeds = command ->
-            new ProcessVideoUseCase.Result("zips/rm368677/v1/frames.zip", 25, 10_485_760L, false);
+            new ProcessVideoUseCase.Result("zips/rm368677/v1/frames.zip", 25, 10_485_760L, null, false);
 
     @Test
     void waits_for_the_broker_confirm_before_acking_a_processed_video() throws Exception {
@@ -104,7 +104,8 @@ class VideoMessageHandlerConfirmTest {
 
     private static Delivery delivery() throws IOException {
         VideoSubmittedMessage message = new VideoSubmittedMessage(
-                "m-1", "v1", "rm368677", "videos/rm368677/v1/source.mp4", Instant.now().toString());
+                "m-1", "v1", "rm368677", "videos/rm368677/v1/source.mp4",
+                "aluno@fiapx.local", Instant.now().toString());
         return new Delivery(
                 new Envelope(DELIVERY_TAG, false, MessagingTopology.WORK_EXCHANGE,
                         MessagingTopology.SUBMITTED_KEY),

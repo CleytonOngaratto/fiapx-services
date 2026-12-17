@@ -60,7 +60,7 @@ class MarkVideoQueuedInteractorTest {
                 "videos/rm368677/%s/source.mp4".formatted(videoId), NOW);
         Video target = switch (status) {
             case RECEIVED -> video.uploadCompleted(NOW);
-            case COMPLETED -> video.uploadCompleted(NOW).queued(NOW).processed("zips/a.zip", 1, 1L, NOW);
+            case COMPLETED -> video.uploadCompleted(NOW).queued(NOW).processed("zips/a.zip", 1, 1L, null, NOW);
             default -> video;
         };
         return videos.save(target).id();

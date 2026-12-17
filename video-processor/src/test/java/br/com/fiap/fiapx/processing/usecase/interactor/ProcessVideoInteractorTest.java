@@ -21,6 +21,7 @@ import br.com.fiap.fiapx.processing.usecase.port.out.FrameExtractorPort;
 import br.com.fiap.fiapx.processing.usecase.port.out.ObjectStoragePort;
 import br.com.fiap.fiapx.processing.usecase.port.out.WorkspacePort;
 import java.nio.file.Path;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -31,6 +32,7 @@ class ProcessVideoInteractorTest {
     private static final ProcessVideoUseCase.Command COMMAND =
             new ProcessVideoUseCase.Command("v1", "rm368677", "videos/rm368677/v1/source.mp4");
     private static final String ZIP_KEY = "zips/rm368677/v1/frames.zip";
+    private static final Instant EXPIRES_AT = Instant.parse("2026-12-14T00:00:00Z");
 
     private ObjectStoragePort storage;
     private FrameExtractorPort extractor;
@@ -57,10 +59,12 @@ class ProcessVideoInteractorTest {
         when(extractor.probe(any())).thenReturn(new VideoProbe(854, 480, 25.0, true));
         when(extractor.extractFrames(any(), any())).thenReturn(25);
         when(archiver.archive(any(), any())).thenReturn(10_000L);
+        when(storage.upload(any(), eq(ZIP_KEY), anyString())).thenReturn(EXPIRES_AT);
 
         ProcessVideoUseCase.Result result = interactor.process(COMMAND);
 
         assertEquals(ZIP_KEY, result.zipKey());
+        assertEquals(EXPIRES_AT, result.zipExpiresAt());
         assertEquals(25, result.frameCount());
         assertEquals(10_000L, result.zipSizeBytes());
         assertFalse(result.alreadyProcessed());
@@ -72,11 +76,13 @@ class ProcessVideoInteractorTest {
     void skips_the_work_when_the_zip_already_exists() {
         when(storage.exists(ZIP_KEY)).thenReturn(true);
         when(storage.sizeOf(ZIP_KEY)).thenReturn(4_096L);
+        when(storage.expirationOf(ZIP_KEY)).thenReturn(EXPIRES_AT);
 
         ProcessVideoUseCase.Result result = interactor.process(COMMAND);
 
         assertTrue(result.alreadyProcessed());
         assertEquals(4_096L, result.zipSizeBytes());
+        assertEquals(EXPIRES_AT, result.zipExpiresAt());
         verify(extractor, never()).probe(any());
         verify(workspace, never()).create(anyString());
     }

@@ -13,6 +13,7 @@ class VideoTest {
 
     private static final Instant NOW = Instant.parse("2026-12-03T12:00:00Z");
     private static final Instant LATER = Instant.parse("2026-12-03T12:00:30Z");
+    private static final Instant EXPIRES_AT = Instant.parse("2026-12-14T00:00:00Z");
     private static final UUID ID = UUID.fromString("7f1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9");
 
     private final Video awaiting = Video.awaitingUpload(
@@ -20,7 +21,7 @@ class VideoTest {
 
     @Test
     void walks_the_happy_path_of_the_state_machine() {
-        Video completed = awaiting.uploadCompleted(NOW).queued(NOW).processed("zips/x.zip", 25, 10L, LATER);
+        Video completed = awaiting.uploadCompleted(NOW).queued(NOW).processed("zips/x.zip", 25, 10L, EXPIRES_AT, LATER);
 
         assertEquals(VideoStatus.COMPLETED, completed.status());
         assertEquals("zips/x.zip", completed.zipKey());
@@ -28,12 +29,13 @@ class VideoTest {
         assertEquals(10L, completed.zipSizeBytes());
         assertEquals(NOW, completed.createdAt());
         assertEquals(LATER, completed.updatedAt());
+        assertEquals(EXPIRES_AT, completed.zipExpiresAt());
         assertTrue(completed.downloadable());
     }
 
     @Test
     void a_terminal_video_never_transitions_again() {
-        Video completed = awaiting.uploadCompleted(NOW).queued(NOW).processed("zips/x.zip", 1, 1L, NOW);
+        Video completed = awaiting.uploadCompleted(NOW).queued(NOW).processed("zips/x.zip", 1, 1L, null, NOW);
 
         assertTrue(completed.status().terminal());
         assertThrows(IllegalStateTransitionException.class, () -> completed.failed("X", "y", 1, LATER));
@@ -47,14 +49,14 @@ class VideoTest {
         assertTrue(failed.status().terminal());
         assertFalse(failed.downloadable());
         assertThrows(IllegalStateTransitionException.class,
-                () -> failed.processed("zips/x.zip", 1, 1L, LATER));
+                () -> failed.processed("zips/x.zip", 1, 1L, null, LATER));
     }
 
     @Test
     void the_queue_cannot_be_skipped() {
         assertThrows(IllegalStateTransitionException.class, () -> awaiting.queued(NOW));
         assertThrows(IllegalStateTransitionException.class,
-                () -> awaiting.processed("zips/x.zip", 1, 1L, NOW));
+                () -> awaiting.processed("zips/x.zip", 1, 1L, null, NOW));
     }
 
     @Test

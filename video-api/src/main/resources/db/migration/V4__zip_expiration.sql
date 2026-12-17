@@ -1,0 +1,1 @@
+ALTER TABLE video ADD COLUMN zip_expires_at TIMESTAMPTZ;

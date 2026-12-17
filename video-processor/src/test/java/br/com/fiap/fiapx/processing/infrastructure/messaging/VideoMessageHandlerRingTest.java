@@ -135,7 +135,7 @@ class VideoMessageHandlerRingTest {
         List<Long> observedCounts = new CopyOnWriteArrayList<>();
         CountDownLatch done = new CountDownLatch(1);
         ProcessVideoUseCase succeeds = command ->
-                new ProcessVideoUseCase.Result("zips/rm368677/v1/frames.zip", 25, 10_485_760L, false);
+                new ProcessVideoUseCase.Result("zips/rm368677/v1/frames.zip", 25, 10_485_760L, null, false);
 
         consumeWith(new VideoMessageHandler(succeeds, MAPPER, MAX_ATTEMPTS, CONFIRM_TIMEOUT),
                 observedCounts, done, 1);
@@ -168,7 +168,8 @@ class VideoMessageHandlerRingTest {
 
     private void publishSubmitted() throws Exception {
         VideoSubmittedMessage message = new VideoSubmittedMessage(
-                "m-1", "v1", "rm368677", "videos/rm368677/v1/source.mp4", Instant.now().toString());
+                "m-1", "v1", "rm368677", "videos/rm368677/v1/source.mp4",
+                "aluno@fiapx.local", Instant.now().toString());
         channel.basicPublish(WORK_EXCHANGE, SUBMITTED_KEY, null,
                 MAPPER.writeValueAsString(message).getBytes(StandardCharsets.UTF_8));
     }

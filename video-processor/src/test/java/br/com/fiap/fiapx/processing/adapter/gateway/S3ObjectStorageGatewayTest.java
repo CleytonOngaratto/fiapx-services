@@ -3,6 +3,7 @@ package br.com.fiap.fiapx.processing.adapter.gateway;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.adobe.testing.s3mock.testcontainers.S3MockContainer;
@@ -84,6 +85,25 @@ class S3ObjectStorageGatewayTest {
 
         assertTrue(gateway.exists(key));
         assertEquals(Files.size(archive), gateway.sizeOf(key));
+    }
+
+    // O S3Mock aceita e rele put-bucket-lifecycle-configuration e NAO aplica (medido 2026-12-04),
+    // entao a expiracao so existe contra o S3 real. Esta assercao guarda o contrato do null.
+    @Test
+    void reports_no_expiration_because_the_mock_annotates_none() throws Exception {
+        Path archive = tempDir.resolve("sem-expiracao.zip");
+        Files.writeString(archive, "pacote-de-quadros");
+        String key = "zips/rm368677/v3/frames.zip";
+
+        S3ObjectStorageGateway gateway = gateway();
+
+        assertNull(gateway.upload(archive, key, "application/zip"));
+        assertNull(gateway.expirationOf(key));
+    }
+
+    @Test
+    void an_absent_archive_has_no_expiration_either() {
+        assertNull(gateway().expirationOf("zips/rm368677/nao-existe/frames.zip"));
     }
 
     @Test

@@ -62,13 +62,16 @@ qualquer classe de `..identity..` depender de `..video..` ou o contrário.
   valendo **entre os três serviços**, mas não separa estas duas fatias: um `select` mal escrito em `identity`
   alcança a tabela `video`. O que impede isso é a regra do ArchUnit mais a convenção de uma fatia nunca tocar a
   persistência da outra — barreira de build, não de banco.
-- **Dívida nomeada: o `notifier` não lê o e-mail que o `identity` guarda.** Ele deriva o destinatário por
-  template — `TemplateRecipientDirectoryGateway.emailOf` devolve `ownerId.toLowerCase() + "@" + domain`, **sem
-  consulta alguma**. A partir do B2 `app_user` guarda um e-mail **real**, informado no cadastro, e ninguém o usa.
-  Quem se registrar com um endereço de verdade receberá o aviso num endereço sintetizado. No Mailpit da demo
-  isso não aparece; numa narração do RF5 é pergunta esperando para ser feita. **Fecha no B4**, quando o
-  `notifier` passar a receber o destinatário no próprio evento — e não consultando o banco de outro serviço,
-  que o invariante proíbe.
+- ~~**Dívida nomeada: o `notifier` não lê o e-mail que o `identity` guarda.**~~ **FECHADA no B3, etapa C**
+  (decisão 2 do dono em 2026-12-11), e não no B4 como esta linha previa. O destinatário agora **viaja no
+  evento**: o `identity` assina o claim `email` no JWT, o `video-api` o copia do token para o payload do
+  `video.submitted`, o `video-processor` o repassa ao `video.failed` e o `notifier` o usa. O banco de outro
+  serviço continua intocado, que era o ponto.
+  **O `TemplateRecipientDirectoryGateway` fica, como fallback e não como caminho normal:** a fila do broker
+  é persistida, então uma mensagem publicada antes do claim existir ainda chega sem o campo, e perder a
+  notificação do RF5 por isso seria pior do que degradar o endereço. O texto original da dívida, para
+  registro: o gateway devolvia `ownerId.toLowerCase() + "@" + domain` **sem consulta alguma**, enquanto
+  `app_user` guardava desde o B2 um e-mail real informado no cadastro que ninguém usava.
 - O `video-api` acumula duas razões para mudar. Com duas fatias e uma regra que as separa, é um custo pequeno;
   com cinco, não seria.
 

@@ -80,7 +80,8 @@ class VideoMessageHandlerExhaustedTest {
 
     private static Delivery exhaustedDelivery() throws IOException {
         VideoSubmittedMessage message = new VideoSubmittedMessage(
-                "m-1", "v1", "rm368677", "videos/rm368677/v1/source.mp4", Instant.now().toString());
+                "m-1", "v1", "rm368677", "videos/rm368677/v1/source.mp4",
+                "aluno@fiapx.local", Instant.now().toString());
         AMQP.BasicProperties properties = new AMQP.BasicProperties.Builder()
                 .headers(Map.of("x-death", List.of(Map.of(
                         "reason", "rejected",

@@ -24,12 +24,14 @@ class VideoFailedHandlerTest {
     void turns_the_event_into_a_notice() {
         handler.handle(body("""
                 {"messageId":"f-1","videoId":"video-1","ownerId":"rm368677",
+                 "recipientEmail":"aluno@fiapx.local",
                  "errorCode":"NOT_A_VIDEO","errorMessage":"sem stream","attempts":3,
                  "failedAt":"2026-12-03T12:00:00Z"}"""));
 
         FailureNotice notice = captureNotice();
         assertEquals("video-1", notice.videoId());
         assertEquals("rm368677", notice.ownerId());
+        assertEquals("aluno@fiapx.local", notice.recipientEmail());
         assertEquals(3, notice.attempts());
         assertEquals(Instant.parse("2026-12-03T12:00:00Z"), notice.failedAt());
     }
@@ -50,6 +52,23 @@ class VideoFailedHandlerTest {
                 {"messageId":"f-1","videoId":"video-1","ownerId":"rm368677","attempts":1}"""));
 
         assertNull(captureNotice().failedAt());
+    }
+
+    @Test
+    void an_event_published_before_the_claim_existed_carries_no_recipient() {
+        handler.handle(body("""
+                {"messageId":"f-1","videoId":"video-1","ownerId":"rm368677","attempts":1}"""));
+
+        assertNull(captureNotice().recipientEmail());
+    }
+
+    @Test
+    void ignores_a_field_that_the_notifier_does_not_consume() {
+        handler.handle(body("""
+                {"messageId":"f-1","videoId":"video-1","ownerId":"rm368677","attempts":1,
+                 "zipKey":"zips/x.zip"}"""));
+
+        assertEquals("video-1", captureNotice().videoId());
     }
 
     @Test

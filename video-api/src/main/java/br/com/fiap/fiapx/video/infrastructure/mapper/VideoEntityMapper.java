@@ -18,6 +18,7 @@ public final class VideoEntityMapper {
                 entity.getZipKey(),
                 entity.getFrameCount(),
                 entity.getZipSizeBytes(),
+                entity.getZipExpiresAt(),
                 entity.getErrorCode(),
                 entity.getErrorMessage(),
                 entity.getAttempts(),
@@ -37,6 +38,7 @@ public final class VideoEntityMapper {
                 .zipKey(video.zipKey())
                 .frameCount(video.frameCount())
                 .zipSizeBytes(video.zipSizeBytes())
+                .zipExpiresAt(video.zipExpiresAt())
                 .errorCode(video.errorCode())
                 .errorMessage(video.errorMessage())
                 .attempts(video.attempts())
@@ -52,6 +54,7 @@ public final class VideoEntityMapper {
         entity.setZipKey(video.zipKey());
         entity.setFrameCount(video.frameCount());
         entity.setZipSizeBytes(video.zipSizeBytes());
+        entity.setZipExpiresAt(video.zipExpiresAt());
         entity.setErrorCode(video.errorCode());
         entity.setErrorMessage(video.errorMessage());
         entity.setAttempts(video.attempts());

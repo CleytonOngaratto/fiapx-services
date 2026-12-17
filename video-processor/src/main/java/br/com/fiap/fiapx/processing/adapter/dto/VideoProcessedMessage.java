@@ -6,5 +6,6 @@ public record VideoProcessedMessage(String messageId,
                                     String zipKey,
                                     int frameCount,
                                     long zipSizeBytes,
+                                    String zipExpiresAt,
                                     String processedAt) {
 }
