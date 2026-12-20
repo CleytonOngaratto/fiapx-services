@@ -1,10 +1,13 @@
 package br.com.fiap.fiapx.notification.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 class ArchitectureTest {
@@ -18,7 +21,24 @@ class ArchitectureTest {
         noClasses()
                 .that().resideInAPackage("..domain..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("jakarta..", "io.quarkus..", "io.micrometer..", "com.rabbitmq..")
+                .resideInAnyPackage("jakarta..", "io.quarkus..", "io.micrometer..", "com.rabbitmq..",
+                        "com.fasterxml..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void domain_depends_only_on_java_and_on_itself() {
+        noClasses()
+                .that().resideInAPackage("..domain..")
+                .should().dependOnClassesThat()
+                .resideOutsideOfPackages("java..", "..domain..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void the_packages_are_free_of_cycles() {
+        slices().matching("br.com.fiap.fiapx.(*).(*).(*)..")
+                .should().beFreeOfCycles()
                 .check(CLASSES);
     }
 
@@ -45,6 +65,15 @@ class ArchitectureTest {
                 .should().dependOnClassesThat()
                 .resideInAnyPackage("io.quarkus.mailer..", "com.rabbitmq..", "io.vertx..")
                 .check(CLASSES);
+    }
+
+    // O DoD do B3 pede a contagem CONFERIDA, nao so "ArchUnit verde": sem esta asercao, apagar uma
+    // regra por engano nao reprova nada. O numero inclui este proprio metodo.
+    @Test
+    void every_architecture_rule_is_still_declared() {
+        assertEquals(8, Arrays.stream(ArchitectureTest.class.getDeclaredMethods())
+                .filter(method -> method.isAnnotationPresent(Test.class))
+                .count());
     }
 
     @Test
