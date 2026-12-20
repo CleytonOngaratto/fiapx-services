@@ -181,6 +181,31 @@
             </execution>
           </executions>
         </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>3.5.0</version>
+          <!-- Declarado nos 3 modulos de servico, nunca na raiz: o modulo coverage depende dos tres
+               de proposito, para o report-aggregate, e a regra herdada o reprovaria. -->
+          <executions>
+            <execution>
+              <id>no-shared-runtime-library</id>
+              <goals>
+                <goal>enforce</goal>
+              </goals>
+              <configuration>
+                <rules>
+                  <bannedDependencies>
+                    <excludes>
+                      <exclude>br.com.fiap.fiapx:*</exclude>
+                    </excludes>
+                    <message>G9: nenhum servico depende de outro, nem de um modulo comum. O contrato entre eles e docs/arquitetura/catalogo-de-mensagens.md, e cada servico declara a sua propria copia de cada DTO.</message>
+                  </bannedDependencies>
+                </rules>
+              </configuration>
+            </execution>
+          </executions>
+        </plugin>
       </plugins>
     </pluginManagement>
   </build>

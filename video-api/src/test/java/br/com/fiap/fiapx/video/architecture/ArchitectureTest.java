@@ -2,12 +2,15 @@ package br.com.fiap.fiapx.video.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import br.com.fiap.fiapx.video.infrastructure.messaging.EventPublisher;
 import br.com.fiap.fiapx.video.infrastructure.messaging.OutboxRelay;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
 class ArchitectureTest {
@@ -21,7 +24,24 @@ class ArchitectureTest {
         noClasses()
                 .that().resideInAPackage("..domain..")
                 .should().dependOnClassesThat()
-                .resideInAnyPackage("jakarta..", "io.quarkus..", "org.hibernate..", "org.mapstruct..")
+                .resideInAnyPackage("jakarta..", "io.quarkus..", "org.hibernate..", "org.mapstruct..",
+                        "com.fasterxml..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void domain_depends_only_on_java_and_on_itself() {
+        noClasses()
+                .that().resideInAPackage("..domain..")
+                .should().dependOnClassesThat()
+                .resideOutsideOfPackages("java..", "..domain..")
+                .check(CLASSES);
+    }
+
+    @Test
+    void the_packages_are_free_of_cycles() {
+        slices().matching("br.com.fiap.fiapx.(*).(*).(*)..")
+                .should().beFreeOfCycles()
                 .check(CLASSES);
     }
 
@@ -31,6 +51,15 @@ class ArchitectureTest {
                 .that().resideInAPackage("..usecase..")
                 .should().dependOnClassesThat().resideInAPackage("..infrastructure..")
                 .check(CLASSES);
+    }
+
+    // O DoD do B3 pede a contagem CONFERIDA, nao so "ArchUnit verde": sem esta asercao, apagar uma
+    // regra por engano nao reprova nada. O numero inclui este proprio metodo.
+    @Test
+    void every_architecture_rule_is_still_declared() {
+        assertEquals(13, Arrays.stream(ArchitectureTest.class.getDeclaredMethods())
+                .filter(method -> method.isAnnotationPresent(Test.class))
+                .count());
     }
 
     @Test

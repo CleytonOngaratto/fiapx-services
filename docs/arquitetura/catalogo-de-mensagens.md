@@ -1,9 +1,16 @@
 # Catálogo de mensagens
 
 Contrato de mensageria entre `video-api`, `video-processor` e `notifier`. Existe porque **nenhuma
-biblioteca é compartilhada em runtime entre os serviços** (G9, travado pelo `maven-enforcer-plugin`):
-cada serviço declara a sua **própria cópia** de cada DTO, e é este arquivo — não um módulo comum — que
-mantém as cópias de acordo.
+biblioteca é compartilhada em runtime entre os serviços** (G9): cada serviço declara a sua **própria
+cópia** de cada DTO, e é este arquivo — não um módulo comum — que mantém as cópias de acordo.
+
+⚠️ **Correção de 2026-12-20, pela regra §11.1 do PLAN.** A primeira versão deste arquivo afirmava que o
+G9 era *"travado pelo `maven-enforcer-plugin`"*. **Era falso quando foi escrito:** o plugin não existia
+em pom nenhum, e o invariante valia só por disciplina. Agora o portão existe — `maven-enforcer-plugin`
+com `bannedDependencies` sobre `br.com.fiap.fiapx:*`, gerenciado no pom raiz e declarado nos **três
+módulos de serviço**, nunca no `coverage`, que depende dos três de propósito para o `report-aggregate`.
+Provado **reprovando**: com uma dependência de `notifier` injetada no `video-api`, o `validate` morre em
+`BUILD FAILURE` com a mensagem do G9.
 
 Toda afirmação aqui foi lida no código em **2026-12-16**; os arquivos de origem estão citados.
 
