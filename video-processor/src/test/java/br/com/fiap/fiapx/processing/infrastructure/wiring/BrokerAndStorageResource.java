@@ -29,6 +29,7 @@ public class BrokerAndStorageResource implements QuarkusTestResourceLifecycleMan
         config.put("fiapx.rabbitmq.password", broker.getAdminPassword());
         config.put("fiapx.rabbitmq.retry-delay", "PT1S");
         config.put("quarkus.s3.endpoint-override", storage.getHttpEndpoint());
+        config.put("fiapx.test.broker.management-url", broker.getHttpUrl());
         return config;
     }
 

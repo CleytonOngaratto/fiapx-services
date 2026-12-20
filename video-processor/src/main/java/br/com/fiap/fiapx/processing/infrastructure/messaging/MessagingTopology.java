@@ -16,6 +16,7 @@ public final class MessagingTopology {
     public static final String RETRY_QUEUE = "video.submitted.retry";
     public static final String DEAD_LETTER_QUEUE = "video.submitted.dlq";
 
+    public static final String PROCESSING_KEY = "video.processing";
     public static final String PROCESSED_KEY = "video.processed";
     public static final String FAILED_KEY = "video.failed";
     public static final String SUBMITTED_KEY = "video.submitted";

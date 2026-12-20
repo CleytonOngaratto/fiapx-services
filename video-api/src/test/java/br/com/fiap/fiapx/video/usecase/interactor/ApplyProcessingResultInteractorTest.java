@@ -2,13 +2,16 @@ package br.com.fiap.fiapx.video.usecase.interactor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.com.fiap.fiapx.video.domain.entity.Video;
 import br.com.fiap.fiapx.video.domain.entity.VideoStatus;
 import br.com.fiap.fiapx.video.usecase.port.in.ApplyProcessingResultUseCase;
+import br.com.fiap.fiapx.video.usecase.port.out.ProcessingAttemptPort;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,8 +25,11 @@ class ApplyProcessingResultInteractorTest {
 
     private final InMemoryVideoRepository videos = new InMemoryVideoRepository();
     private final InMemoryInbox inbox = new InMemoryInbox();
+    private final RecordingProcessingAttemptTrail attemptTrail =
+            new RecordingProcessingAttemptTrail();
     private final ApplyProcessingResultInteractor interactor =
-            new ApplyProcessingResultInteractor(videos, inbox, Clock.fixed(NOW, ZoneOffset.UTC));
+            new ApplyProcessingResultInteractor(videos, inbox, attemptTrail,
+                    Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
     void givenAQueuedVideo() {
@@ -102,6 +108,79 @@ class ApplyProcessingResultInteractorTest {
         applyProcessed("m-9", unknown, ZIP_KEY, 25, 1L);
 
         assertEquals(false, inbox.alreadyHandled("m-9"));
+    }
+
+    @Test
+    void a_started_event_moves_the_video_to_processing() {
+        interactor.applyStarted(new ApplyProcessingResultUseCase.Started("m-0", VIDEO_ID));
+
+        Video video = videos.findById(VIDEO_ID).orElseThrow();
+        assertEquals(VideoStatus.PROCESSING, video.status());
+        assertNull(video.zipKey());
+        assertEquals(NOW, video.updatedAt());
+    }
+
+    @Test
+    void the_video_walks_queued_processing_completed() {
+        interactor.applyStarted(new ApplyProcessingResultUseCase.Started("m-0", VIDEO_ID));
+        applyProcessed("m-1", VIDEO_ID, ZIP_KEY, 25, 1L);
+
+        Video video = videos.findById(VIDEO_ID).orElseThrow();
+        assertEquals(VideoStatus.COMPLETED, video.status());
+        assertEquals(ZIP_KEY, video.zipKey());
+    }
+
+    @Test
+    void a_started_event_records_the_attempt() {
+        interactor.applyStarted(new ApplyProcessingResultUseCase.Started("m-0", VIDEO_ID));
+
+        assertEquals(List.of(ProcessingAttemptPort.Attempt.started(VIDEO_ID, "m-0")),
+                attemptTrail.recorded());
+    }
+
+    @Test
+    void a_failed_event_records_the_attempt_with_its_error_code() {
+        interactor.applyFailed("m-1", VIDEO_ID, "NOT_A_VIDEO", "sem stream de video", 3);
+
+        assertEquals(List.of(ProcessingAttemptPort.Attempt.failed(VIDEO_ID, "m-1", "NOT_A_VIDEO")),
+                attemptTrail.recorded());
+    }
+
+    // A trilha e gravada ANTES da guarda de transicao, e e esta asercao que prova a posicao:
+    // o segundo worker tentou, a transicao foi recusada, e a tentativa tem de aparecer assim
+    // mesmo. Se alguem mover a gravacao para depois da guarda, so este teste reprova.
+    @Test
+    void the_attempt_is_recorded_even_when_the_transition_is_refused() {
+        applyProcessed("m-1", VIDEO_ID, ZIP_KEY, 25, 1L);
+
+        interactor.applyStarted(new ApplyProcessingResultUseCase.Started("m-2", VIDEO_ID));
+
+        assertEquals(VideoStatus.COMPLETED, videos.findById(VIDEO_ID).orElseThrow().status());
+        assertEquals(List.of(ProcessingAttemptPort.Attempt.started(VIDEO_ID, "m-2")),
+                attemptTrail.recorded());
+    }
+
+    @Test
+    void a_processed_event_records_no_attempt() {
+        applyProcessed("m-1", VIDEO_ID, ZIP_KEY, 25, 1L);
+
+        assertTrue(attemptTrail.recorded().isEmpty());
+    }
+
+    @Test
+    void an_event_for_an_unknown_video_records_no_attempt() {
+        interactor.applyStarted(
+                new ApplyProcessingResultUseCase.Started("m-9", UUID.randomUUID()));
+
+        assertTrue(attemptTrail.recorded().isEmpty());
+    }
+
+    @Test
+    void the_same_started_delivered_twice_records_one_attempt() {
+        interactor.applyStarted(new ApplyProcessingResultUseCase.Started("m-0", VIDEO_ID));
+        interactor.applyStarted(new ApplyProcessingResultUseCase.Started("m-0", VIDEO_ID));
+
+        assertEquals(1, attemptTrail.recorded().size());
     }
 
     private void applyProcessed(String messageId, UUID videoId, String zipKey,

@@ -2,6 +2,7 @@ package br.com.fiap.fiapx.video.infrastructure.messaging;
 
 import br.com.fiap.fiapx.video.adapter.dto.VideoFailedMessage;
 import br.com.fiap.fiapx.video.adapter.dto.VideoProcessedMessage;
+import br.com.fiap.fiapx.video.adapter.dto.VideoProcessingStartedMessage;
 import br.com.fiap.fiapx.video.usecase.port.in.ApplyProcessingResultUseCase;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -24,10 +25,18 @@ public class VideoResultHandler {
     @Transactional
     public void handle(String routingKey, byte[] body) {
         switch (routingKey) {
+            case MessagingTopology.PROCESSING_KEY ->
+                    applyStarted(read(body, VideoProcessingStartedMessage.class));
             case MessagingTopology.PROCESSED_KEY -> applyProcessed(read(body, VideoProcessedMessage.class));
             case MessagingTopology.FAILED_KEY -> applyFailed(read(body, VideoFailedMessage.class));
             default -> throw new MalformedResultException("routing key inesperada: " + routingKey);
         }
+    }
+
+    private void applyStarted(VideoProcessingStartedMessage message) {
+        applyResult.applyStarted(new ApplyProcessingResultUseCase.Started(
+                required(message.messageId(), "messageId"),
+                videoId(message.videoId())));
     }
 
     private void applyProcessed(VideoProcessedMessage message) {

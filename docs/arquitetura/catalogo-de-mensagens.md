@@ -57,13 +57,22 @@ Três consequências que não são óbvias:
 | routing key | publica | consome |
 |---|---|---|
 | `video.submitted` | `video-api` (pelo outbox) | `video-processor` |
+| `video.processing` | `video-processor` | `video-api` |
 | `video.processed` | `video-processor` | `video-api` |
 | `video.failed` | `video-processor` | `video-api` **e** `notifier` |
 
-**`video.processing` ainda não existe.** Ela entra na etapa D do B3, junto do `case` que a aplica.
 Chave sem `case` correspondente vira `MalformedResultException` no `VideoResultHandler`, e o
 `VideoResultConsumer` **republica a mensagem na `video.results.dlq`** antes de ackar: ela não volta ao
 anel — corpo ilegível não melhora numa segunda leitura — e **não se perde**.
+
+⚠️ **ORDEM DE IMPLANTAÇÃO, e é regra, não preferência: `video-api` ANTES de `video-processor`.** Quem
+amarra a `video.results` às três chaves é a `MessagingTopology` da **API**. O `fiapx.videos` é um
+exchange **direct**, então worker novo publicando `video.processing` contra uma API velha — sem o
+`queueBind` — faz o exchange **descartar** a mensagem, e o `confirmSelect` **confirma assim mesmo**:
+publisher confirm garante recebimento pelo broker, **não roteamento**. Não aparece erro em log nenhum,
+em serviço nenhum. O efeito é brando (o vídeo só não passa por `PROCESSING`, e
+`QUEUED -> COMPLETED` segue válido), mas o modo de falha é **silencioso**, e é por isso que está
+escrito aqui em vez de ficar por conta da ordem do runner.
 
 ## Payloads
 
@@ -85,6 +94,23 @@ publica é o `OutboxRelay`. Publicar direto do interactor seria dual-write.
 | `submittedAt` | string | não | ISO-8601 |
 
 Origem: `CompleteUploadInteractor`, `VideoSubmittedMessage` (worker).
+
+### `video.processing`
+
+| campo | tipo | nulo? | nota |
+|---|---|---|---|
+| `messageId` | string | não | UUID; novo a cada reentrega, de propósito — ver abaixo |
+| `videoId` | string | não | UUID |
+| `ownerId` | string | não | |
+| `startedAt` | string | não | ISO-8601, relógio do **worker**; a API carimba a transição com o **seu** relógio e ignora este campo, como já faz com `processedAt` |
+
+Origem: `VideoMessageHandler`, `VideoProcessingStartedMessage` (API e worker).
+
+Publicado **antes** da extração, não depois: o valor do evento é dizer que ela começou. Reentrega
+publica um `video.processing` **novo**, com `messageId` novo — o dedup do inbox **não** o engole, e é
+isso que se quer: a transição `PROCESSING -> PROCESSING` é recusada pela guarda, mas a linha em
+`video_processing_attempt` é gravada **antes** dela. A trilha conta tentativas; o agregado conta
+estado. Não são a mesma pergunta.
 
 ### `video.processed`
 
@@ -135,7 +161,7 @@ ler com cast estoura em runtime. Use `toString()`.
 
 1. **Todo consumidor tolera campo que não conhece.** Os quatro DTOs de entrada levam
    `@JsonIgnoreProperties(ignoreUnknown = true)`: `VideoProcessedMessage` e `VideoFailedMessage` da API,
-   `VideoFailedMessage` do notifier e `VideoSubmittedMessage` do worker. Isso é **contrato, não
+   `VideoProcessingStartedMessage` e `VideoFailedMessage` do notifier e `VideoSubmittedMessage` do worker. Isso é **contrato, não
    preferência** — sem a anotação, o campo `recipientEmail` que o worker acrescentou ao `video.failed`
    para o notifier faria **toda falha virar malformada na API**, que consome a mesma chave.
 2. **Produtor nunca remove nem renomeia campo.** Acrescentar é compatível; tirar não é.
@@ -145,6 +171,12 @@ ler com cast estoura em runtime. Use `toString()`.
 4. **Chave nova e o `case` que a aplica entram no mesmo commit.** Caso contrário a mensagem termina na
    `video.results.dlq` — preservada para inspeção, mas o vídeo não fecha.
 5. **Mudar `x-message-ttl` exige mudar nos dois serviços que declaram a fila.** Senão, 406.
+6. **Chave nova entra como `queueBind` acrescentado, nunca como `queueDeclare` alterado.** A
+   `video.results` é declarada com argumentos **nulos** e o PVC do broker é persistido: redeclarar com
+   argumento diferente dá `406 PRECONDITION_FAILED` e fecha o canal. Amarrar chave nova à fila que já
+   existe é operação aditiva e não esbarra nisso.
+7. **Consumidor de chave nova sobe antes do produtor dela** — ver a nota de ordem de implantação em
+   *Routing keys*. O exchange é `direct`, e mensagem sem binding é descartada **com confirm**.
 
 ## O que o ambiente local não prova
 

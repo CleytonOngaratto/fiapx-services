@@ -34,6 +34,10 @@ public record Video(UUID id,
         return transitionedTo(VideoStatus.QUEUED, now);
     }
 
+    public Video processingStarted(Instant now) {
+        return transitionedTo(VideoStatus.PROCESSING, now);
+    }
+
     public Video processed(String zipKey, int frameCount, long zipSizeBytes,
                            Instant zipExpiresAt, Instant now) {
         Video next = transitionedTo(VideoStatus.COMPLETED, now);
