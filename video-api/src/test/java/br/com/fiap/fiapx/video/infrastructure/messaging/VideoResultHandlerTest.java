@@ -79,6 +79,26 @@ class VideoResultHandlerTest {
     }
 
     @Test
+    void applies_a_processing_started_event() {
+        handler.handle(MessagingTopology.PROCESSING_KEY, body("""
+                {"messageId":"s-1","videoId":"%s","ownerId":"rm368677",
+                 "startedAt":"2026-12-20T12:00:00Z"}""".formatted(VIDEO_ID)));
+
+        verify(applyResult).applyStarted(
+                new ApplyProcessingResultUseCase.Started("s-1", VIDEO_ID));
+    }
+
+    @Test
+    void refuses_a_processing_started_event_without_a_message_id() {
+        assertThrows(MalformedResultException.class,
+                () -> handler.handle(MessagingTopology.PROCESSING_KEY, body("""
+                        {"videoId":"%s","startedAt":"2026-12-20T12:00:00Z"}"""
+                        .formatted(VIDEO_ID))));
+
+        verify(applyResult, never()).applyStarted(any());
+    }
+
+    @Test
     void refuses_an_unknown_routing_key() {
         MalformedResultException failure = assertThrows(MalformedResultException.class,
                 () -> handler.handle("video.inventado", body("{}")));

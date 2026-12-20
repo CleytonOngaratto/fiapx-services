@@ -14,6 +14,7 @@ import br.com.fiap.fiapx.video.usecase.port.in.MarkVideoQueuedUseCase;
 import br.com.fiap.fiapx.video.usecase.port.in.RequestUploadUseCase;
 import br.com.fiap.fiapx.video.usecase.port.out.EventSerializerPort;
 import br.com.fiap.fiapx.video.usecase.port.out.InboxPort;
+import br.com.fiap.fiapx.video.usecase.port.out.ProcessingAttemptPort;
 import br.com.fiap.fiapx.video.usecase.port.out.ObjectStoragePort;
 import br.com.fiap.fiapx.video.usecase.port.out.OutboxPort;
 import br.com.fiap.fiapx.video.usecase.port.out.UploadRequestPort;
@@ -66,7 +67,8 @@ public class VideoModuleConfig {
     @ApplicationScoped
     public ApplyProcessingResultUseCase applyProcessingResult(VideoRepositoryPort videos,
                                                               InboxPort inbox,
+                                                              ProcessingAttemptPort attemptTrail,
                                                               Clock clock) {
-        return new ApplyProcessingResultInteractor(videos, inbox, clock);
+        return new ApplyProcessingResultInteractor(videos, inbox, attemptTrail, clock);
     }
 }

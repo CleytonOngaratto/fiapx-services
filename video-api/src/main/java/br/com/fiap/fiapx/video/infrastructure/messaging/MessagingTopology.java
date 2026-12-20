@@ -21,6 +21,7 @@ public final class MessagingTopology {
     public static final String RESULTS_DEAD_LETTER_QUEUE = "video.results.dlq";
 
     public static final String SUBMITTED_KEY = "video.submitted";
+    public static final String PROCESSING_KEY = "video.processing";
     public static final String PROCESSED_KEY = "video.processed";
     public static final String FAILED_KEY = "video.failed";
 
@@ -49,6 +50,7 @@ public final class MessagingTopology {
         channel.queueBind(DEAD_LETTER_QUEUE, DEAD_LETTER_EXCHANGE, SUBMITTED_KEY);
 
         channel.queueDeclare(RESULTS_QUEUE, true, false, false, null);
+        channel.queueBind(RESULTS_QUEUE, WORK_EXCHANGE, PROCESSING_KEY);
         channel.queueBind(RESULTS_QUEUE, WORK_EXCHANGE, PROCESSED_KEY);
         channel.queueBind(RESULTS_QUEUE, WORK_EXCHANGE, FAILED_KEY);
 

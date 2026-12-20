@@ -34,6 +34,45 @@ class VideoTest {
     }
 
     @Test
+    void walks_the_happy_path_through_processing() {
+        Video completed = awaiting.uploadCompleted(NOW).queued(NOW).processingStarted(NOW)
+                .processed("zips/x.zip", 25, 10L, EXPIRES_AT, LATER);
+
+        assertEquals(VideoStatus.COMPLETED, completed.status());
+        assertEquals(LATER, completed.updatedAt());
+        assertTrue(completed.downloadable());
+    }
+
+    @Test
+    void a_processing_video_still_reaches_failed() {
+        Video failed = awaiting.uploadCompleted(NOW).queued(NOW).processingStarted(NOW)
+                .failed("EXTRACTION_FAILED", "ffmpeg saiu 1", 3, LATER);
+
+        assertEquals(VideoStatus.FAILED, failed.status());
+        assertEquals(3, failed.attempts());
+    }
+
+    // Reentrega publica um segundo video.processing: a guarda e o que impede a trilha de
+    // virar transicao, e sem esta asercao PROCESSING -> PROCESSING passaria despercebido.
+    @Test
+    void processing_cannot_be_entered_twice() {
+        Video processing = awaiting.uploadCompleted(NOW).queued(NOW).processingStarted(NOW);
+
+        assertFalse(processing.canTransitionTo(VideoStatus.PROCESSING));
+        assertThrows(IllegalStateTransitionException.class,
+                () -> processing.processingStarted(LATER));
+    }
+
+    @Test
+    void processing_cannot_be_reached_before_the_queue() {
+        Video uploaded = awaiting.uploadCompleted(NOW);
+
+        assertFalse(uploaded.canTransitionTo(VideoStatus.PROCESSING));
+        assertThrows(IllegalStateTransitionException.class,
+                () -> uploaded.processingStarted(NOW));
+    }
+
+    @Test
     void a_terminal_video_never_transitions_again() {
         Video completed = awaiting.uploadCompleted(NOW).queued(NOW).processed("zips/x.zip", 1, 1L, null, NOW);
 

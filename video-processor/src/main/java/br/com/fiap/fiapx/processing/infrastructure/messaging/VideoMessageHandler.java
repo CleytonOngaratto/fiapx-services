@@ -2,6 +2,7 @@ package br.com.fiap.fiapx.processing.infrastructure.messaging;
 
 import br.com.fiap.fiapx.processing.adapter.dto.VideoFailedMessage;
 import br.com.fiap.fiapx.processing.adapter.dto.VideoProcessedMessage;
+import br.com.fiap.fiapx.processing.adapter.dto.VideoProcessingStartedMessage;
 import br.com.fiap.fiapx.processing.adapter.dto.VideoSubmittedMessage;
 import br.com.fiap.fiapx.processing.domain.entity.ProcessingErrorCode;
 import br.com.fiap.fiapx.processing.domain.entity.ProcessingException;
@@ -53,6 +54,7 @@ public class VideoMessageHandler {
         try {
             VideoSubmittedMessage message = objectMapper.readValue(
                     delivery.getBody(), VideoSubmittedMessage.class);
+            publishProcessingStarted(channel, message);
             ProcessVideoUseCase.Result result = useCase.process(new ProcessVideoUseCase.Command(
                     message.videoId(), message.ownerId(), message.sourceKey()));
             publishProcessed(channel, message, result);
@@ -101,6 +103,19 @@ public class VideoMessageHandler {
                 MessagingTopology.SUBMITTED_KEY,
                 delivery.getProperties(),
                 delivery.getBody());
+    }
+
+    // Publicado ANTES de process() de proposito: o valor do evento e dizer que a extracao
+    // comecou, e o ack so vem depois dela. Nao ha espera de confirm aqui porque o
+    // ackAfterConfirms do fim do fluxo cobre os dois publishes do mesmo canal; perder este
+    // evento numa falha recuperavel e inofensivo, ja que QUEUED -> COMPLETED segue valido.
+    private void publishProcessingStarted(Channel channel, VideoSubmittedMessage message)
+            throws IOException {
+        publish(channel, MessagingTopology.PROCESSING_KEY, new VideoProcessingStartedMessage(
+                UUID.randomUUID().toString(),
+                message.videoId(),
+                message.ownerId(),
+                Instant.now().toString()));
     }
 
     private void publishProcessed(Channel channel, VideoSubmittedMessage message,
