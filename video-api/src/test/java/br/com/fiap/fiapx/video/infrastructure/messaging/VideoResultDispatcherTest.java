@@ -2,6 +2,7 @@ package br.com.fiap.fiapx.video.infrastructure.messaging;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -97,6 +98,27 @@ class VideoResultDispatcherTest {
     }
 
     @Test
+    void sends_a_malformed_delivery_straight_to_the_dead_letter_queue() throws Exception {
+        dispatcher.deadLetter(channel, delivery(MessagingTopology.PROCESSED_KEY, null));
+
+        verify(channel).basicPublish(eq(MessagingTopology.DEFAULT_EXCHANGE),
+                eq(MessagingTopology.RESULTS_DEAD_LETTER_QUEUE),
+                any(AMQP.BasicProperties.class), eq(BODY));
+        verify(channel, never()).basicPublish(anyString(),
+                eq(MessagingTopology.RESULTS_RETRY_QUEUE), any(), any(byte[].class));
+    }
+
+    @Test
+    void does_not_ack_a_malformed_delivery_the_broker_never_confirmed() throws Exception {
+        doThrow(new TimeoutException("sem confirm")).when(channel).waitForConfirmsOrDie(anyLong());
+
+        assertThrows(IllegalStateException.class, () ->
+                dispatcher.deadLetter(channel, delivery(MessagingTopology.PROCESSED_KEY, null)));
+
+        verify(channel, never()).basicAck(anyLong(), eq(false));
+    }
+
+    @Test
     void waits_for_the_broker_confirm_before_acking_the_republished_delivery() throws Exception {
         dispatcher.retryOrDeadLetter(channel, delivery(MessagingTopology.PROCESSED_KEY, null));
 
@@ -114,6 +136,18 @@ class VideoResultDispatcherTest {
         assertThrows(IllegalStateException.class, () ->
                 dispatcher.retryOrDeadLetter(channel, delivery(MessagingTopology.PROCESSED_KEY, null)));
 
+        verify(channel, never()).basicAck(anyLong(), eq(false));
+    }
+
+    @Test
+    void restores_the_interrupt_flag_when_the_confirm_wait_is_interrupted() throws Exception {
+        doThrow(new InterruptedException("interrompido"))
+                .when(channel).waitForConfirmsOrDie(anyLong());
+
+        assertThrows(IllegalStateException.class, () ->
+                dispatcher.retryOrDeadLetter(channel, delivery(MessagingTopology.PROCESSED_KEY, null)));
+
+        assertTrue(Thread.interrupted(), "o flag de interrupcao foi engolido");
         verify(channel, never()).basicAck(anyLong(), eq(false));
     }
 

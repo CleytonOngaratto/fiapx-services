@@ -5,6 +5,7 @@ import static br.com.fiap.fiapx.video.infrastructure.messaging.MessagingTopology
 import static br.com.fiap.fiapx.video.infrastructure.messaging.MessagingTopology.RESULTS_QUEUE;
 import static br.com.fiap.fiapx.video.infrastructure.messaging.MessagingTopology.RESULTS_RETRY_QUEUE;
 import static br.com.fiap.fiapx.video.infrastructure.messaging.MessagingTopology.WORK_EXCHANGE;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -125,6 +126,22 @@ class ResultsRetryRingTest {
         assertEquals(1, channel.messageCount(RESULTS_DEAD_LETTER_QUEUE));
         assertEquals(0, channel.messageCount(RESULTS_QUEUE));
         assertEquals(0, channel.messageCount(RESULTS_RETRY_QUEUE));
+    }
+
+    @Test
+    void a_malformed_result_goes_to_the_dead_letter_queue_with_its_body_intact() throws Exception {
+        publishResult();
+
+        dispatcher.deadLetter(channel, asDelivery(take(RESULTS_QUEUE)));
+
+        assertEquals(0, channel.messageCount(RESULTS_QUEUE));
+        assertEquals(0, channel.messageCount(RESULTS_RETRY_QUEUE),
+                "corpo ilegivel nao melhora numa segunda leitura e nao deve entrar no anel");
+        assertEquals(1, channel.messageCount(RESULTS_DEAD_LETTER_QUEUE));
+
+        GetResponse dead = take(RESULTS_DEAD_LETTER_QUEUE);
+        assertNotNull(dead, "a mensagem malformada se perdeu");
+        assertArrayEquals(BODY, dead.getBody());
     }
 
     private void publishResult() throws Exception {

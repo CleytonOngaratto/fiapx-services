@@ -12,6 +12,7 @@ import br.com.fiap.fiapx.processing.usecase.port.out.ObjectStoragePort;
 import br.com.fiap.fiapx.processing.usecase.port.out.WorkspacePort;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Optional;
 
 public class ProcessVideoInteractor implements ProcessVideoUseCase {
 
@@ -38,8 +39,11 @@ public class ProcessVideoInteractor implements ProcessVideoUseCase {
     @Override
     public Result process(Command command) {
         String zipKey = ObjectKeys.zipKey(command.ownerId(), command.videoId());
-        if (storage.exists(zipKey)) {
-            return new Result(zipKey, 0, storage.sizeOf(zipKey), storage.expirationOf(zipKey), true);
+        Optional<ObjectStoragePort.StoredArchive> stored = storage.describe(zipKey);
+        if (stored.isPresent()) {
+            ObjectStoragePort.StoredArchive existing = stored.get();
+            return new Result(zipKey, existing.frameCount(), existing.sizeBytes(),
+                    existing.expiresAt(), true);
         }
 
         Path root = workspace.create(command.videoId());
@@ -54,7 +58,7 @@ public class ProcessVideoInteractor implements ProcessVideoUseCase {
 
             int frameCount = extractor.extractFrames(source, frames);
             long zipSize = archiver.archive(frames, archive);
-            Instant zipExpiresAt = upload(archive, zipKey);
+            Instant zipExpiresAt = upload(archive, zipKey, frameCount);
 
             return new Result(zipKey, frameCount, zipSize, zipExpiresAt, false);
         } finally {
@@ -73,9 +77,9 @@ public class ProcessVideoInteractor implements ProcessVideoUseCase {
         }
     }
 
-    private Instant upload(Path archive, String zipKey) {
+    private Instant upload(Path archive, String zipKey, int frameCount) {
         try {
-            return storage.upload(archive, zipKey, ZIP_CONTENT_TYPE);
+            return storage.upload(archive, zipKey, ZIP_CONTENT_TYPE, frameCount);
         } catch (ProcessingException e) {
             throw e;
         } catch (RuntimeException e) {
