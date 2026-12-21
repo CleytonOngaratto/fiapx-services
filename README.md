@@ -6,12 +6,24 @@ Quarkus 3.40 LTS**, cada módulo com Dockerfile e chart próprios.
 | Módulo | Responsabilidade | Estado |
 |---|---|---|
 | `video-api` | única superfície HTTP pública: identidade, upload assinado, status e download | em construção |
-| `video-processor` | ffprobe → ffmpeg → zip → upload; é o serviço que escala | a fazer |
-| `notifier` | e-mail de falha | a fazer |
+| `video-processor` | ffprobe → ffmpeg → zip → upload; é o serviço que escala | em construção |
+| `notifier` | e-mail de falha | em construção |
 
 As dependências de runtime (PostgreSQL, RabbitMQ, Redis, object storage, Mailpit) vivem em
 [`fiapx-infra`](https://github.com/CleytonOngaratto/fiapx-infra); o front, em
 [`fiapx-web`](https://github.com/CleytonOngaratto/fiapx-web).
+
+## Arquitetura
+
+O desenho, o caminho de um vídeo e a máquina de estados estão em
+[`docs/arquitetura/visao-geral.md`](docs/arquitetura/visao-geral.md). As decisões que não se leem no
+código — e o que cada uma custou — ficam nos ADRs:
+
+| ADR | Decisão |
+|---|---|
+| [ADR-001](docs/arquitetura/adr/ADR-001-identity-como-modulo.md) | `identity` é módulo do `video-api`, não um quarto serviço |
+| [ADR-002](docs/arquitetura/adr/ADR-002-jwt-rs256-e-chaves.md) | JWT RS256, chaves em volume, TTL de uma hora, `videoId` UUIDv4 |
+| [ADR-003](docs/arquitetura/adr/ADR-003-reentrega-e-idempotencia.md) | Reentrega, idempotência, e o que a "DLQ vazia" prova |
 
 ## Rodar
 
