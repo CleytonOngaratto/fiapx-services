@@ -109,6 +109,27 @@ class VideoFailedDispatcherTest {
                 .get(VideoFailedDispatcher.ATTEMPTS_HEADER));
     }
 
+    @Test
+    void sends_a_malformed_delivery_straight_to_the_dead_letter_queue() throws Exception {
+        dispatcher.deadLetter(channel, delivery(null));
+
+        verify(channel).basicPublish(eq(MessagingTopology.DEFAULT_EXCHANGE),
+                eq(MessagingTopology.NOTIFICATIONS_DEAD_LETTER_QUEUE),
+                any(AMQP.BasicProperties.class), eq(BODY));
+        verify(channel, never()).basicPublish(anyString(),
+                eq(MessagingTopology.NOTIFICATIONS_RETRY_QUEUE), any(), any(byte[].class));
+    }
+
+    @Test
+    void does_not_ack_a_malformed_delivery_the_broker_never_confirmed() throws Exception {
+        doThrow(new TimeoutException("sem confirm")).when(channel).waitForConfirmsOrDie(anyLong());
+
+        assertThrows(IllegalStateException.class,
+                () -> dispatcher.deadLetter(channel, delivery(null)));
+
+        verify(channel, never()).basicAck(anyLong(), eq(false));
+    }
+
     private AMQP.BasicProperties publishedProperties() throws Exception {
         ArgumentCaptor<AMQP.BasicProperties> captor =
                 ArgumentCaptor.forClass(AMQP.BasicProperties.class);

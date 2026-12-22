@@ -41,8 +41,8 @@ public class VideoFailedConsumer {
     @ConfigProperty(name = "fiapx.rabbitmq.consumer-enabled")
     boolean enabled;
 
-    private Channel channel;
-    private VideoFailedDispatcher dispatcher;
+    Channel channel;
+    VideoFailedDispatcher dispatcher;
 
     void onStart(@Observes StartupEvent event) {
         if (!enabled) {
@@ -67,14 +67,14 @@ public class VideoFailedConsumer {
         }
     }
 
-    private void consume(Delivery delivery) throws IOException {
+    void consume(Delivery delivery) throws IOException {
         long deliveryTag = delivery.getEnvelope().getDeliveryTag();
         try {
             handler.handle(delivery.getBody());
             channel.basicAck(deliveryTag, false);
         } catch (MalformedFailureException e) {
-            LOG.errorf("evento de falha descartado: %s", e.getMessage());
-            channel.basicAck(deliveryTag, false);
+            LOG.errorf("evento de falha malformado, mandando para a DLQ: %s", e.getMessage());
+            dispatcher.deadLetter(channel, delivery);
         } catch (RuntimeException e) {
             LOG.warnf("falha ao enviar o e-mail, devolvendo ao anel: %s", e.getMessage());
             dispatcher.retryOrDeadLetter(channel, delivery);

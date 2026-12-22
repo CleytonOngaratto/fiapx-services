@@ -30,7 +30,7 @@ public class VideoResultDispatcher {
         return original == null ? delivery.getEnvelope().getRoutingKey() : original;
     }
 
-    // O x-death nao serve de contador nesta rede: ele so registra reason "rejected", que vem de
+    // O x-death nao serve de contador nesta rede: a entrada "rejected" so existe onde houve
     // basicReject, e aqui a republicacao e explicita — a volta do TTL produz "expired".
     static long attempts(Delivery delivery) {
         return headersOf(delivery).get(ATTEMPTS_HEADER) instanceof Number count
@@ -47,8 +47,8 @@ public class VideoResultDispatcher {
     }
 
     // Corpo ilegivel nao melhora numa segunda leitura: mandar ao anel adiaria a mesma perda por
-    // maxAttempts voltas. A DLQ e o unico destino que preserva a mensagem para inspecao, e e o
-    // que o worker ja faz no caminho espelho.
+    // maxAttempts voltas, e ackar em silencio deixaria a DLQ vazia por PERDA. A DLQ e o unico
+    // destino que preserva a mensagem para inspecao.
     public void deadLetter(Channel channel, Delivery delivery) throws IOException {
         publishAndAck(channel, delivery, MessagingTopology.RESULTS_DEAD_LETTER_QUEUE,
                 attempts(delivery) + 1);
