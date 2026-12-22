@@ -75,8 +75,10 @@ A consequência não óbvia é que o adapter precisa de **dois endpoints distint
 | `fiapx.s3.public-endpoint` | **só o `S3Presigner`** | um endereço que o **navegador** resolve |
 
 Confundir os dois gera uma URL que o servidor alcança e o navegador não — falha que só aparece no
-console do navegador. Há também **duas superfícies de CORS**: a da API (`quarkus.http.cors.*`) e a do
-bucket, no storage.
+console do navegador. Quanto a CORS, o número de superfícies **depende do ambiente**: no dev local são
+duas — a da API (`quarkus.http.cors.*`), porque a SPA roda em outra porta, e a do bucket. **No cluster é
+uma só**: o nginx da SPA repassa `/api` para o Service da API, então a API é mesma origem, e sobra a do
+bucket — que não pode desaparecer, porque o PUT assinado vai do navegador direto ao storage.
 
 ## Testes
 

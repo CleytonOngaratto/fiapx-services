@@ -4,8 +4,8 @@ O FIAP X recebe vídeos, extrai um quadro por segundo de cada um e devolve um `.
 São **três microsserviços** Quarkus, um front separado, e **nenhuma chamada síncrona entre serviços**:
 tudo o que um serviço precisa contar a outro viaja como mensagem.
 
-> Este é o desenho **proposto e implementado**. A única aresta ainda não implementada está tracejada e
-> nomeada abaixo do diagrama.
+> Este é o desenho **proposto e implementado**. As duas arestas ainda não implementadas estão
+> tracejadas e nomeadas abaixo do diagrama.
 
 ## O desenho
 
@@ -16,7 +16,7 @@ flowchart TB
     PG[("PostgreSQL")]
     MQ{{"RabbitMQ<br/>direct + DLX + anéis de retry"}}
     W["video-processor<br/>ffprobe · ffmpeg · zip"]
-    NOT["notifier"]
+    NOTIF["notifier"]
     OBJ[("S3Mock / S3")]
     RD[("Redis<br/>progresso, TTL 1 h")]
     MAIL["Mailpit / SMTP"]
@@ -30,16 +30,16 @@ flowchart TB
     MQ -->|"video.submitted"| W
     W -->|"video.processing · video.processed · video.failed"| MQ
     MQ -->|"resultados"| API
-    MQ -->|"video.failed"| NOT
-    NOT --> MAIL
+    MQ -->|"video.failed"| NOTIF
+    NOTIF --> MAIL
     W --- OBJ
     W -.->|"frames_done / frames_total"| RD
     API -.->|"leitura best-effort"| RD
 ```
 
-**A aresta tracejada é a única não implementada.** O progresso por Redis está decidido, orçado
-(64 Mi) e com o manifesto escrito em `fiapx-infra/k8s/redis.yaml`, mas ainda não há produtor nem
-consumidor: `framesDone` e `framesTotal` chegam **nulos** no `VideoResponse`, de propósito e com teste
+**As duas arestas tracejadas são as únicas não implementadas**, e são as duas pontas do mesmo item. O
+progresso por Redis está decidido e com o manifesto escrito em `fiapx-infra/k8s/redis.yaml` (**64 Mi de
+limite** ali; o compose de desenvolvimento usa outro número), mas ainda não há produtor nem consumidor: `framesDone` e `framesTotal` chegam **nulos** no `VideoResponse`, de propósito e com teste
 que o declara. O campo é **best-effort e decorativo** — quem é autoritativo é o `status`, que vem do
 PostgreSQL. Se a chave expirar, a barra fica vazia e o status continua certo.
 
@@ -68,6 +68,7 @@ stateDiagram-v2
     RECEIVED --> QUEUED: relay publicou video.submitted
     QUEUED --> PROCESSING: video.processing
     PROCESSING --> COMPLETED: video.processed
+    QUEUED --> COMPLETED: video.processed sem ter passado por PROCESSING
     PROCESSING --> FAILED: video.failed
     QUEUED --> FAILED: video.failed
     COMPLETED --> [*]
@@ -75,8 +76,15 @@ stateDiagram-v2
 ```
 
 `QUEUED` **distinto** de `RECEIVED` é a prova visível de que o outbox funciona: só há `QUEUED` depois
-de a mensagem existir no broker. `COMPLETED` carrega `zipKey`, `frameCount`, `zipSizeBytes` e
-`zipExpiresAt`; `FAILED` carrega `errorCode`, `errorMessage` e `attempts`.
+de a mensagem existir no broker.
+
+**`QUEUED → COMPLETED` não é atalho nem descuido — é o que torna o `video.processing` descartável.** Esse
+evento é publicado antes da extração e **não** espera confirm próprio; perdê-lo numa falha recuperável é
+inofensivo justamente porque o vídeo ainda fecha vindo de `QUEUED`. Sem essa aresta, um evento de
+progresso perdido prenderia o vídeo.
+
+`COMPLETED` carrega `zipKey`, `frameCount`, `zipSizeBytes` e `zipExpiresAt`; `FAILED` carrega
+`errorCode`, `errorMessage` e `attempts`.
 
 **Estado terminal nunca transiciona.** Dedup por `messageId` resolve *mensagem repetida*, mas não
 resolve *mensagem fora de ordem* — com anel de retry e DLQ, um `video.processed` pode chegar **depois**

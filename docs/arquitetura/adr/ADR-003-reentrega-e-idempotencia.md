@@ -1,13 +1,14 @@
 # ADR-003 — Reentrega, idempotência e o que a "DLQ vazia" prova
 
-> Escrito em 2026-12-20, com as medições do bloco B3 desta fase.
+> Escrito em 2026-12-22, com as medições do bloco B3 desta fase.
 
-- **Status:** Aceita (2026-12-20)
+- **Status:** Aceita (2026-12-22)
 - **Decisores:** dono do projeto, com análise e medições do assistente de IA
 - **Relacionados:** [ADR-001 — `identity` como módulo](ADR-001-identity-como-modulo.md) ·
   [ADR-002 — JWT RS256 e as chaves](ADR-002-jwt-rs256-e-chaves.md) ·
   [`catalogo-de-mensagens.md`](../catalogo-de-mensagens.md) ·
-  `PLAN-FASE5.md` §5.3 (máquina de estados), §8.1 (a prova do RF2)
+  `PLAN-FASE5.md` §5.3 (máquina de estados), §8.1 (a prova do RF2) — documento de planejamento, **não
+  versionado neste repositório**
 
 ## Contexto
 
@@ -25,7 +26,8 @@ ponto de morte entre cada par desses passos, e eles **não falham do mesmo jeito
 - morrer **depois** de publicar e **antes** do `basicAck` faz o resultado chegar **duas vezes**;
 - e o pior de todos, que não parece falha nenhuma: **confirmar a mensagem antes de o broker confirmar
   a publicação**. Aí a entrega sai da fila e a publicação que ninguém confirmou pode nunca ter
-  existido. O vídeo fica em `QUEUED` **para sempre** — sem reentrega, sem DLQ e sem o e-mail do RF5.
+  existido. O vídeo fica em `QUEUED` ou `PROCESSING` **para sempre** — sem reentrega, sem DLQ e sem o
+  e-mail do RF5.
 
 Este ADR registra como cada um desses pontos foi fechado, e — igualmente importante — **o que a prova
 do bloco não prova**.
@@ -36,9 +38,10 @@ do bloco não prova**.
 `confirmSelect`, e `ackAfterConfirms` espera `waitForConfirmsOrDie(PT5S)` antes de confirmar a
 entrega. "Publiquei" sem confirm quer dizer apenas "escrevi no socket".
 
-**2. O worker nunca apaga nada que leu.** É invariante do projeto: se a reentrega não encontrar a
-entrada, ela falha para sempre, e uma falha permanente por causa de uma limpeza é indistinguível de
-um defeito de processamento.
+**2. O worker nunca apaga nada que leu no object storage.** O gateway de storage não tem método de
+remoção: se a reentrega não encontrar o vídeo de entrada, ela falha para sempre, e uma falha permanente
+causada por uma limpeza é indistinguível de um defeito de processamento. O **workspace local** é outra
+coisa — temporário, descartado num `finally` a cada passada, e reconstruído do storage na reentrega.
 
 **3. A idempotência tem duas metades, e as duas são necessárias.** A chave do zip é **determinística**
 — `zips/{ownerId}/{videoId}/frames.zip`, por `videoId` e nunca por nome de arquivo —, então reprocessar
@@ -57,20 +60,27 @@ ponto que mais parece duplicação e menos é:
 | `video.submitted` | o worker faz `basicReject(tag, false)` e o DLX encaminha | **`x-death`**, filtrado por `reason == "rejected"` **e** pelo nome da fila |
 | `video.results` · `video.failed.notifications` | a republicação é **explícita**: `basicPublish` na fila de retry e `basicAck` na original | **header próprio** |
 
-A razão é mecânica: `x-death` só registra `reason: "rejected"`, que vem do `basicReject`. Nas duas
-redes de resultado a volta é pelo **TTL**, que produz `reason: "expired"`. Copiar o contador do worker
-para elas daria um contador **preso em 0** — isto é, **retry infinito**, com o número de tentativas
-parecendo correto.
+A razão é mecânica, e o detalhe importa porque é fácil enunciá-lo errado: o `x-death` registra uma
+entrada por motivo de morte — `"expired"` inclusive —, mas a entrada **`"rejected"`** só existe onde
+houve `basicReject`. É esse o contador que serve de tentativa, e por isso ele é filtrado por `reason`
+**e** por fila. Nas duas redes de resultado a volta é pelo **TTL**, que produz `"expired"`: copiar o
+contador do worker para elas daria um contador **preso em 0** — isto é, **retry infinito**, com o número
+de tentativas parecendo correto.
 
 **5. A routing key original viaja num header.** Na volta do anel, a chave do envelope é o **nome da
 fila de retry**, não `video.processed`. Sem o header, o `switch` do `VideoResultHandler` cairia no
 `default` e descartaria um resultado perfeitamente válido como malformado.
 
-**6. Corpo ilegível vai direto para a DLQ; e vai para a DLQ, não para o `basicAck`.** Mandar um corpo
-ilegível ao anel só adiaria a mesma perda por `maxAttempts` voltas — ele não melhora numa segunda
-leitura. E ackar em silêncio, que era o caminho anterior, **satisfazia "DLQ vazia" por perda**: o
-número ficava verde porque a mensagem sumia. Hoje a DLQ é o único destino que preserva a mensagem
-para inspeção.
+**6. Corpo ilegível vai para a DLQ, nunca para um `basicAck` silencioso.** Ackar em silêncio
+**satisfazia "DLQ vazia" por perda**: o número ficava verde porque a mensagem sumia. Era o caminho do
+`video-api` até o PR #10 e o do `notifier` até o PR #13; nos dois, hoje, o corpo ilegível vai **direto**
+à DLQ, porque ele não melhora numa segunda leitura e o anel só adiaria a mesma perda por `maxAttempts`
+voltas.
+
+⚠️ **Assimetria declarada, e ela é real:** no **worker** o corpo ilegível **não** vai direto à DLQ. O
+`readValue` lança `JsonProcessingException`, que é `IOException`, e cai no `basicReject` genérico — logo
+a mensagem **passa pelo anel** e só alcança a DLQ depois de `maxAttempts` voltas. A mensagem se
+preserva, que é o que importa para o indicador; a forma é que diverge dos outros dois.
 
 **7. Erro permanente não entra no anel.** Repetir um arquivo que não é vídeo três vezes só atrasa a
 notificação do RF5 em 3 × o TTL do retry. Erro permanente publica `video.failed` e vai à DLQ na hora.
@@ -105,10 +115,10 @@ quebra, os três `HEAD` que o ramo fazia (`exists` + `sizeOf` + `expirationOf`) 
 
 | Alternativa | Por que não |
 |---|---|
-| **`basicNack(requeue=true)`** no erro | devolve a mensagem à **cabeça** da fila imediatamente: sem espera, sem contagem e sem DLQ — um laço na velocidade da CPU. Pior: o HPA do `video-api` é **por CPU**, então a API escalaria sozinha por causa de um laço de erro, e a métrica pareceria carga legítima |
+| **`basicNack(requeue=true)`** no erro | devolve a mensagem à **cabeça** da fila imediatamente: sem espera, sem contagem e sem DLQ — um laço na velocidade da CPU. E onde o consumidor é o `video-api`, cujo HPA é **por CPU**, o raciocínio — não medido — é que a API escalaria por causa de um laço de erro, com a métrica parecendo carga legítima |
 | Plugin **`rabbitmq_delayed_message_exchange`** | não vem na imagem base do RabbitMQ. O anel por TTL (`fila` → DLX → `fila.retry` com TTL → volta) usa só o que o broker já tem |
 | **Ackar** a mensagem malformada e seguir | é o caminho que satisfaz o portão **por perda**. A DLQ fica vazia porque nada sobreviveu para entrar nela — o indicador mede o oposto do que afirma |
-| Contar tentativa por **`x-death` nas três redes** | funciona em exatamente uma. Nas duas de resultado, a volta do TTL é `expired` e o contador ficaria preso em 0 ⇒ retry infinito com aparência de normalidade |
+| Contar tentativa por **`x-death` nas três redes** | funciona em exatamente uma. Nas duas de resultado não há `basicReject`, logo não há entrada `"rejected"`: a volta do TTL grava `"expired"` e o contador ficaria preso em 0 ⇒ retry infinito com aparência de normalidade |
 | **Recalcular** `frameCount` e `expiresAt` na reentrega | o worker teria de rebaixar e reabrir o zip, e a data recalculada erra em até 24 h contra o que o storage de fato aplica. O dado correto já existe: basta carregá-lo |
 | Chave do zip derivada do **nome do arquivo** | dois vídeos de mesmo nome do mesmo dono colidiriam, e a reentrega poderia criar um segundo objeto. `videoId` é único por construção |
 | **Transação distribuída** entre banco e broker | o outbox entrega a mesma garantia com o mecanismo que o PostgreSQL já tem, sem coordenador e sem o modo de falha de um coordenador parado |
@@ -118,17 +128,27 @@ quebra, os três `HEAD` que o ramo fazia (`exists` + `sizeOf` + `expirationOf`) 
 Esta seção existe porque a frase *"o teste A passou"* é fácil de esticar, e esticada ela vira afirmação
 falsa na banca.
 
-**O que foi medido**, em cluster, em 2026-12-20 das 13:08:45 às 13:19:54: 20 envios, os `complete`
+**O que foi medido**, em cluster, em 2026-12-20, na fase 6.5 do runner — das **13:14:39 às 13:16:35**,
+dentro de uma sessão que foi das 13:08:45 às 13:19:54: 20 envios, os `complete`
 publicados **em rajada**, e o pod do `video-processor` morto com `--force --grace-period=0`
 **enquanto havia mensagem em voo** (`messages_unacknowledged >= 1` como pré-condição do kill). Os
 **20 chegaram a `COMPLETED` em 62 s** e as **três DLQ fecharam em 0**.
 
 O detalhe que dá valor ao número é `3 em COMPLETED e 1 em voo` no instante do `SIGKILL`: havia uma
-mensagem **não confirmada**, então ela voltou à fila e foi **reentregue** ao pod novo. Isso é o caminho
-do dedup e da chave idempotente sendo exercido — **não** drenagem graciosa de rollout. O `--force
---grace-period=0` é deliberado pelo mesmo motivo: o worker trata `SIGTERM` fechando o canal, e o grace
-é de 120 s, então um `kubectl delete` comum o deixaria **terminar o clipe e dar ack**, medindo
-drenagem em vez de reentrega.
+mensagem **não confirmada**, então ela voltou à fila e foi **reentregue** ao pod novo — e não houve
+drenagem graciosa de rollout.
+
+⚠️ **Mas é preciso ser exato sobre o que essa reentrega exercitou.** O que se vê funcionando é a
+reentrega e a **guarda de transição**: cada reentrega publica um `video.processing` com `messageId`
+**novo**, então o inbox não o engole — quem recusa a segunda aplicação é a guarda, porque
+`PROCESSING → PROCESSING` é falso. O **dedup por `messageId`** e o **ramo idempotente do zip** têm prova
+de teste, **não deste portão**: o ramo idempotente só seria exercitado se a morte tivesse ocorrido
+**depois** do `PUT` do zip, e o log não distingue os dois casos.
+
+O `--force --grace-period=0` é deliberado: o worker trata `SIGTERM` fechando o canal e o grace é de
+120 s, então um `kubectl delete` comum mediria drenagem de rollout em vez de reentrega. ⚠️ *O que um
+delete comum faria exatamente com o clipe em andamento **não foi medido** — fechar o canal tende a
+derrubar o ack em voo. É raciocínio, não medição.*
 
 **O que este portão NÃO prova, e precisa ser dito assim:**
 
@@ -138,6 +158,10 @@ drenagem em vez de reentrega.
 | **RF1 — "processar vários vídeos ao mesmo tempo" em escala** | o chart do worker está em `replicaCount: 1` e `prefetch: 1`: a concorrência real é **literalmente 1**. O sistema processa 20 vídeos **em sequência, sem perder nenhum**; processá-los **simultaneamente** é o KEDA, e é bloco B4 |
 | **Durabilidade do broker** | o RabbitMQ é **um nó**, com filas clássicas e sem quorum. Perda do nó não foi testada e não está coberta pelo desenho atual |
 | **Vídeos grandes** | os clipes da medição são curtos (extração de ~2,2 s cada). O limite superior do ffmpeg está medido em outro lugar, e não é o que este portão exercita |
+| **Que a DLQ FUNCIONA** | e esta é a mais importante da lista. **Nenhuma falha foi injetada:** os 20 fecharam em `COMPLETED`, então nenhuma mensagem chegou a uma DLQ. As três em 0 são igualmente compatíveis com *"a DLQ funciona"* e com *"a DLQ está quebrada"*. O caminho positivo é provado por teste (`ResultsRetryRingTest`, `VideoMessageHandlerRingTest`, `NotificationsRetryRingTest`), nunca por este portão |
+| **O RF5** | nada falhou, logo nenhum e-mail saiu. O `notifier` apenas ficou de pé |
+| **Entrega fora de ordem** | a segunda metade da decisão 3 tem prova de **unidade**, não de cluster: `a_processed_arriving_after_a_failed_does_not_resurrect_the_video` e a gêmea inversa |
+| **O ramo idempotente do zip** | ver a ressalva acima: dependeria de a morte ter ocorrido depois do `PUT`, e o log não distingue |
 
 ## Consequências
 
@@ -153,12 +177,16 @@ drenagem em vez de reentrega.
 
 **Negativas (aceitas, documentadas)**
 
-- **O inbox nunca é purgado.** A tabela cresce sem limite, uma linha por mensagem processada. Para o
-  volume desta entrega é irrelevante; num sistema real é dívida com data marcada.
+- **Nem o inbox nem a trilha de tentativas são purgados.** O inbox cresce uma linha por mensagem
+  processada; `video_processing_attempt` cresce **mais rápido**, uma por `video.processing` e por
+  `video.failed`, **incluindo as recusadas pela guarda** — que é justamente o ponto dela. Para o volume
+  desta entrega é irrelevante; num sistema real é dívida com data marcada.
 - **A concorrência é 1.** É decisão de orçamento de memória, não de desenho — e é exatamente o que o
   B4 muda com KEDA.
-- **O zip é reescrito inteiro na reentrega**, mesmo quando o anterior estava íntegro. Reescrever é
-  mais barato do que acertar a pergunta "este objeto parcial é confiável?" sem checksum de origem.
+- **O trabalho é refeito inteiro quando a morte foi antes do `PUT`** — download, ffmpeg e zip —, porque
+  o workspace local é descartado a cada passada. Quando o zip **já existe**, nada é refeito nem
+  reescrito: o `describe` o encontra e o resultado sai dele. O que não existe é um meio-termo, e é
+  deliberado: julgar se um workspace parcial é confiável exigiria checksum de origem.
 - **`maxAttempts: 3` é número arbitrado**, não medido contra taxa real de falha transitória.
 - **Zip gravado antes do `frame-count` na metadata** reporta 0 quadros na reentrega, como descrito
   acima.
@@ -175,9 +203,12 @@ indicador fraco comparado a "há quanto tempo a mais velha está lá".
 
 | Data | Evidência |
 |---|---|
-| 2026-12-20 | **Portão em cluster**, rodada 13:08:45→13:19:54: `PORTAO DO B3: 20/20 em COMPLETED em 62s, com o worker morto no meio`, `3 em COMPLETED e 1 em voo` no instante do kill, e `video.submitted.dlq`, `video.results.dlq` e `video.failed.notifications.dlq` **todas em 0**. As nove filas do broker fecharam em 0. Log `.b1-cluster-run-20261220-130845.log` |
+| 2026-12-20 | **Portão em cluster**, fase 6.5 das 13:14:39 às 13:16:35: `PORTAO DO B3: 20/20 em COMPLETED em 62s, com o worker morto no meio`, `3 em COMPLETED e 1 em voo` no instante do kill, e `video.submitted.dlq`, `video.results.dlq` e `video.failed.notifications.dlq` **todas em 0**. As nove filas do broker fecharam em 0. Log `.b1-cluster-run-20261220-130845.log` |
 | 2026-12-20 | **Teste A no build** — `BrokerConnectionDropGateTest`, CI run 50638026980: `Tests run: 1, Failures: 0, Errors: 0`, **19,50 s contra prazo de 60 s**. Afirma, no mesmo teste: a conexão **foi** derrubada, 20 `video.processed`, **20 `zipKey` distintos**, 20 `video.processing` distintos e DLQ em 0. ⚠️ Nome honesto: *reentrega por queda de conexão* — **matar conexão não é matar processo**, e é por isso que o portão de verdade é o de cluster |
 | 2026-12-20 | `the_attempt_is_recorded_even_when_the_transition_is_refused`: vídeo já em `COMPLETED`, chega um `video.processing`, a transição é **recusada** e a linha de tentativa é gravada assim mesmo. Mover a gravação para depois da guarda reprova **só este teste** |
 | 2026-12-20 | `announces_the_start_before_running_the_extraction` grava a sequência real e exige `publish:video.processing → process → publish:video.processed`. A ordem é provada por execução, não por inspeção |
-| 2026-12-16 | `the_ring_never_puts_a_second_copy_in_the_api_results_queue`: o anel de retry da `video.results` não duplica a mensagem na fila de origem |
+| 2026-12-16 | Os anéis de resultado não contaminam a fila do outro serviço, e são **dois** testes com nomes espelhados: `the_ring_never_puts_a_second_copy_in_the_notifier_queue` (`ResultsRetryRingTest`, lado da API) e `the_ring_never_puts_a_second_copy_in_the_api_results_queue` (`NotificationsRetryRingTest`, lado do notifier). As duas filas estão amarradas à MESMA chave `video.failed`, e é isso que torna a volta pelo exchange de trabalho um defeito |
+| 2026-12-16 | Não deixar cópia **na própria fila de origem** é outro teste: `a_failed_notice_comes_back_from_the_ring_through_the_default_exchange`, que exige `messageCount(NOTIFICATIONS_QUEUE) == 0` depois da republicação |
+| 2026-12-20 | **Entrega fora de ordem**, as duas direções: `a_processed_arriving_after_a_failed_does_not_resurrect_the_video` e `a_failed_arriving_after_a_processed_does_not_undo_the_conclusion`. É a prova da segunda metade da decisão 3, e ela é de **unidade** |
+| 2026-12-22 | **Corpo ilegível preservado**, nos dois consumidores de resultado: `a_malformed_result_goes_to_the_dead_letter_queue_with_its_body_intact` (API) e `a_malformed_notice_goes_to_the_dead_letter_queue_with_its_body_intact` (notifier). No notifier, o teste da emenda reprova a volta do `basicAck`: revertido o conserto, falha **exatamente um** teste |
 | 2026-12-05 | O S3 real anota a expiração no `PUT` **e** no `HEAD`: `expiry-date="Mon, 14 Dec 2026 00:00:00 GMT", rule-id="expire-videos"` — imediatamente e nomeando a regra. É a fonte do `zipExpiresAt`, e mostra o arredondamento para a meia-noite UTC que torna o recálculo errado |

@@ -30,7 +30,7 @@ Um exchange `direct` para o trabalho e dois para o anel de retry, todos **duráv
 | `video.submitted` | API **e** worker | `fiapx.videos` / `video.submitted` | `x-dead-letter-exchange: fiapx.videos.retry` |
 | `video.submitted.retry` | API **e** worker | `fiapx.videos.retry` / `video.submitted` | DLX de volta ao `fiapx.videos` + `x-message-ttl` |
 | `video.submitted.dlq` | API **e** worker | `fiapx.videos.dlx` / `video.submitted` | nenhum |
-| `video.results` | API | `fiapx.videos` / `video.processed` **e** `/ video.failed` | **nenhum** |
+| `video.results` | API | `fiapx.videos` / `video.processing`, `/ video.processed` **e** `/ video.failed` | **nenhum** |
 | `video.results.retry` | API | nenhuma (recebe por publicação explícita) | DLX `""` → `video.results` + `x-message-ttl` |
 | `video.results.dlq` | API | nenhuma (recebe por publicação explícita) | nenhum |
 | `video.failed.notifications` | notifier | `fiapx.videos` / `video.failed` | **nenhum** |
@@ -150,9 +150,14 @@ Origem: `VideoMessageHandler`, `VideoFailedMessage` (API, worker e notifier).
 | `x-fiapx-routing-key` | API | preserva a chave original, porque na volta o envelope traz o nome da fila |
 | `x-death` | o broker | contagem de rejeições da `video.submitted`, lida por `DeliveryAttempts` |
 
-**O `x-death` não serve para os anéis de resultado.** Ele só registra `reason: "rejected"`, que vem de
-`basicReject`; republicação explícita produz `reason: "expired"` na volta do TTL. Por isso o contador é
-header próprio.
+**O `x-death` não serve para os anéis de resultado.** Ele registra uma entrada por motivo de morte, mas a
+entrada **`"rejected"`** — a que serve de contagem de tentativa — só existe onde houve `basicReject`.
+Na republicação explícita a volta do TTL grava `"expired"`, então esse contador ficaria em zero. Por isso
+o contador é header próprio.
+
+⚠️ *Corrige a redação anterior desta seção, que dizia que o `x-death` 'só registra rejected': o fixture
+de `DeliveryAttemptsTest` tem `expired` e `rejected` no mesmo array, e é por isso que `DeliveryAttempts`
+filtra por `reason` **e** por fila.*
 
 ⚠️ O broker devolve header de texto como `LongStringHelper.ByteArrayLongString`, **não** como `String`:
 ler com cast estoura em runtime. Use `toString()`.
