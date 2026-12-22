@@ -6,12 +6,24 @@ Quarkus 3.40 LTS**, cada módulo com Dockerfile e chart próprios.
 | Módulo | Responsabilidade | Estado |
 |---|---|---|
 | `video-api` | única superfície HTTP pública: identidade, upload assinado, status e download | em construção |
-| `video-processor` | ffprobe → ffmpeg → zip → upload; é o serviço que escala | a fazer |
-| `notifier` | e-mail de falha | a fazer |
+| `video-processor` | ffprobe → ffmpeg → zip → upload; é o serviço que escala | em construção |
+| `notifier` | e-mail de falha | em construção |
 
 As dependências de runtime (PostgreSQL, RabbitMQ, Redis, object storage, Mailpit) vivem em
 [`fiapx-infra`](https://github.com/CleytonOngaratto/fiapx-infra); o front, em
 [`fiapx-web`](https://github.com/CleytonOngaratto/fiapx-web).
+
+## Arquitetura
+
+O desenho, o caminho de um vídeo e a máquina de estados estão em
+[`docs/arquitetura/visao-geral.md`](docs/arquitetura/visao-geral.md). As decisões que não se leem no
+código — e o que cada uma custou — ficam nos ADRs:
+
+| ADR | Decisão |
+|---|---|
+| [ADR-001](docs/arquitetura/adr/ADR-001-identity-como-modulo.md) | `identity` é módulo do `video-api`, não um quarto serviço |
+| [ADR-002](docs/arquitetura/adr/ADR-002-jwt-rs256-e-chaves.md) | JWT RS256, chaves em volume, TTL de uma hora, `videoId` UUIDv4 |
+| [ADR-003](docs/arquitetura/adr/ADR-003-reentrega-e-idempotencia.md) | Reentrega, idempotência, e o que a "DLQ vazia" prova |
 
 ## Rodar
 
@@ -63,8 +75,10 @@ A consequência não óbvia é que o adapter precisa de **dois endpoints distint
 | `fiapx.s3.public-endpoint` | **só o `S3Presigner`** | um endereço que o **navegador** resolve |
 
 Confundir os dois gera uma URL que o servidor alcança e o navegador não — falha que só aparece no
-console do navegador. Há também **duas superfícies de CORS**: a da API (`quarkus.http.cors.*`) e a do
-bucket, no storage.
+console do navegador. Quanto a CORS, o número de superfícies **depende do ambiente**: no dev local são
+duas — a da API (`quarkus.http.cors.*`), porque a SPA roda em outra porta, e a do bucket. **No cluster é
+uma só**: o nginx da SPA repassa `/api` para o Service da API, então a API é mesma origem, e sobra a do
+bucket — que não pode desaparecer, porque o PUT assinado vai do navegador direto ao storage.
 
 ## Testes
 
