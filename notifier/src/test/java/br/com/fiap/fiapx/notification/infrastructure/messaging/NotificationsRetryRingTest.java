@@ -5,6 +5,7 @@ import static br.com.fiap.fiapx.notification.infrastructure.messaging.MessagingT
 import static br.com.fiap.fiapx.notification.infrastructure.messaging.MessagingTopology.NOTIFICATIONS_QUEUE;
 import static br.com.fiap.fiapx.notification.infrastructure.messaging.MessagingTopology.NOTIFICATIONS_RETRY_QUEUE;
 import static br.com.fiap.fiapx.notification.infrastructure.messaging.MessagingTopology.WORK_EXCHANGE;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -121,6 +122,24 @@ class NotificationsRetryRingTest {
         assertEquals(1, channel.messageCount(NOTIFICATIONS_DEAD_LETTER_QUEUE));
         assertEquals(0, channel.messageCount(NOTIFICATIONS_QUEUE));
         assertEquals(0, channel.messageCount(NOTIFICATIONS_RETRY_QUEUE));
+    }
+
+    // O caminho que o consumidor seguia ate 2026-12-22 era basicAck: a DLQ ficava em zero porque a
+    // mensagem sumia, nao porque nada falhou. Este teste reprova a volta daquele comportamento.
+    @Test
+    void a_malformed_notice_goes_to_the_dead_letter_queue_with_its_body_intact() throws Exception {
+        publishFailure();
+
+        dispatcher.deadLetter(channel, asDelivery(take(NOTIFICATIONS_QUEUE)));
+
+        assertEquals(1, channel.messageCount(NOTIFICATIONS_DEAD_LETTER_QUEUE));
+        assertEquals(0, channel.messageCount(NOTIFICATIONS_RETRY_QUEUE),
+                "o corpo ilegivel entrou no anel em vez de ir direto a DLQ");
+        assertEquals(0, channel.messageCount(NOTIFICATIONS_QUEUE));
+
+        GetResponse dead = take(NOTIFICATIONS_DEAD_LETTER_QUEUE);
+        assertNotNull(dead, "o aviso malformado nao chegou a DLQ");
+        assertArrayEquals(BODY, dead.getBody());
     }
 
     private void publishFailure() throws Exception {
