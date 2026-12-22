@@ -24,6 +24,7 @@ código — e o que cada uma custou — ficam nos ADRs:
 | [ADR-001](docs/arquitetura/adr/ADR-001-identity-como-modulo.md) | `identity` é módulo do `video-api`, não um quarto serviço |
 | [ADR-002](docs/arquitetura/adr/ADR-002-jwt-rs256-e-chaves.md) | JWT RS256, chaves em volume, TTL de uma hora, `videoId` UUIDv4 |
 | [ADR-003](docs/arquitetura/adr/ADR-003-reentrega-e-idempotencia.md) | Reentrega, idempotência, e o que a "DLQ vazia" prova |
+| [ADR-004](docs/arquitetura/adr/ADR-004-por-que-nao-eks.md) | Por que o cluster oficial é local, e por que o EKS não é aplicado |
 
 ## Rodar
 
