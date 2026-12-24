@@ -6,7 +6,7 @@
 - **Decisores:** dono do projeto, com análise e medições do assistente de IA
 - **Relacionados:** [ADR-002 — JWT RS256 e as chaves](ADR-002-jwt-rs256-e-chaves.md) ·
   [`visao-geral.md`](../visao-geral.md) ·
-  `fiapx-infra/docs/arquitetura/local-vs-producao.md` ·
+  `fiapx-infra/terraform/` · `fiapx-infra/docs/arquitetura/local-vs-producao.md` ·
   `PLAN-FASE5.md` G2, G20, G23 e §5.8/§5.9 — documento de planejamento, **não versionado**
 
 ## Contexto
@@ -82,10 +82,11 @@ porque o lab nega o recurso que exigiria desenho diferente. Vale registrar assim
 
 **Negativas — declaradas, não minimizadas**
 
-- **Não há prova de que este Terraform aplica.** Terraform lido não é Terraform aplicado: `validate` e
-  `plan` não pegam quota de conta, disponibilidade de AZ, nem permissão que só falha em tempo de
-  criação. Quem ler este caminho deve tratá-lo como **desenho revisado, não como execução verificada** —
-  é a mesma distinção que o resto deste projeto faz entre *"existe"* e *"funciona"*.
+- **Não há prova de que este Terraform aplica**, e isto continua valendo depois de 2026-12-24.
+  Terraform lido não é Terraform aplicado: `validate` e `plan` não pegam quota de conta,
+  disponibilidade de AZ, nem permissão que só falha em tempo de criação. Quem ler este caminho deve
+  tratá-lo como **desenho revisado, não como execução verificada** — é a mesma distinção que o resto
+  deste projeto faz entre *"existe"* e *"funciona"*.
 - **Não existe screenshot de cluster na AWS**, e não existirá.
 - Se a avaliação der ponto por nuvem **efetivamente rodando**, esse ponto não é marcado. A decisão
   aceita isso explicitamente, porque o edital não o exige.
@@ -114,12 +115,25 @@ Esta seção é metade do valor do ADR: ela é o que separa *"não fizemos"* de 
   antes de qualquer `apply`; `apply` e `destroy` **na mesma sessão, no mesmo dia**; e nada de EKS na
   janela das festas. Elas descrevem o que fazer **se** a decisão for revista.
 
-## Estado do Terraform, em 2026-12-22
+## Estado do Terraform — escrito em 2026-12-24
 
-⚠️ **O Terraform ainda não foi escrito.** A G23 define o bônus como *Terraform escrito + este ADR +
-linha no `local-vs-producao.md`*; das três partes, esta é a que falta. Registrado aqui em vez de
-omitido, porque um ADR que descreve um caminho inexistente como pronto seria exatamente o tipo de
-afirmação que este projeto trata como defeito.
+⚠️ **Isto corrige o que esta seção dizia em 2026-12-22**, quando ela se chamava *"Estado do Terraform,
+em 2026-12-22"* e afirmava: *"O Terraform ainda não foi escrito … das três partes, esta é a que
+falta."* **Ele foi escrito**, está em `fiapx-infra/terraform/`, e a G23 fecha — nos termos dela, que
+são *Terraform escrito (lido, não aplicado) + este ADR + linha no `local-vs-producao.md`*.
+
+E ele não ficou só escrito. **Medido em 2026-12-24:** `fmt -check` limpo · `init -backend=false` com o
+provider `hashicorp/aws` **v6.75.0** · `validate` devolvendo `Success! The configuration is valid.` ·
+e as duas guardas do lab **provadas falhando** — `node_instance_type=t3.xlarge` e `node_max_size=9`
+são recusadas por blocos `validation`, que transformam os limites do Learner Lab em regra executável
+em vez de comentário. **A CI do `fiapx-infra` lê o diretório em todo PR**, com `-backend=false`
+justamente para não poder criar nada.
+
+**Um achado do próprio exercício reforça este ADR por uma terceira via.** O `terraform plan` com
+valores legítimos parou em **`ExpiredToken: The security token included in the request is expired`**:
+a credencial do lab já estava morta. Isso prova as duas coisas ao mesmo tempo — que ler o Terraform
+não cria recurso algum, e que **a credencial morre com a sessão**, que é a medição central desta
+decisão.
 
 ## Evidências
 
@@ -130,3 +144,4 @@ afirmação que este projeto trata como defeito.
 | 2026-12-04 | **O recurso persiste; quem o acessa, não.** O bucket criado na véspera reapareceu intacto, com `get-bucket-cors` devolvendo a regra — mas a aplicação precisou ser **reiniciada**, porque o `DefaultCredentialsProvider` lê o `~/.aws/credentials` **na partida e guarda**. Sem reiniciar: `403 InvalidAccessKeyId` |
 | 2026-12-03 | O S3 real pega o que o ambiente local não pega: `Content-Type` diferente do assinado → `403 SignatureDoesNotMatch`; URL de 60 s usada 125 s depois → `403 AccessDenied` *"Request has expired"*; preflight de origem não liberada → `403`. **É este o uso do lab que valeu a pena** |
 | 2026-12-05 | O S3 real anota a expiração do ciclo de vida no `PUT` **e** no `HEAD`, nomeando a regra que casou — o que o S3Mock aceita e não aplica |
+| 2026-12-24 | **O Terraform foi escrito e lido pela ferramenta, não só por humano:** `fmt -check` limpo, `init -backend=false` com provider AWS v6.75.0, `validate` em `Success!`, e as duas guardas do lab recusando `t3.xlarge` e `max_size=9`. O `plan` com valores legítimos parou em `ExpiredToken` — nada foi criado, e a credencial do lab estava morta |
