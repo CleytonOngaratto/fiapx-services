@@ -7,9 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import br.com.fiap.fiapx.video.usecase.port.out.ObjectStoragePort;
 import com.adobe.testing.s3mock.testcontainers.S3MockContainer;
 import java.net.URI;
+import java.net.URLDecoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -71,6 +75,7 @@ class S3ObjectStorageGatewayTest {
 
         ObjectStoragePort.PresignedUpload upload = gateway.presignUpload(key, "video/mp4");
         assertEquals(900, upload.expiresInSeconds());
+        assertEquals("900", queryOf(upload.url()).get("X-Amz-Expires"));
         assertFalse(gateway.sourceExists(key));
 
         HttpResponse<Void> response = HttpClient.newHttpClient().send(
@@ -93,6 +98,7 @@ class S3ObjectStorageGatewayTest {
 
         ObjectStoragePort.PresignedDownload download = gateway.presignZipDownload(key);
         assertEquals(300, download.expiresInSeconds());
+        assertEquals("300", queryOf(download.url()).get("X-Amz-Expires"));
         assertTrue(gateway.zipExists(key));
 
         HttpResponse<String> response = HttpClient.newHttpClient().send(
@@ -107,5 +113,31 @@ class S3ObjectStorageGatewayTest {
     void the_two_buckets_do_not_see_each_other() {
         assertFalse(gateway.sourceExists("videos/rm1/nao-existe/source.mp4"));
         assertFalse(gateway.zipExists("zips/rm1/nao-existe/frames.zip"));
+    }
+
+    @Test
+    void the_upload_url_lists_the_content_type_among_the_signed_headers() {
+        ObjectStoragePort.PresignedUpload upload =
+                gateway.presignUpload("videos/rm1/33333333-4444-5555-6666-777777777777/source.mp4",
+                        "video/mp4");
+
+        assertTrue(queryOf(upload.url()).get("X-Amz-SignedHeaders").contains("content-type"));
+    }
+
+    private static Map<String, String> queryOf(String url) {
+        String query = URI.create(url).getRawQuery();
+        if (query == null) {
+            return Map.of();
+        }
+        Map<String, String> params = new HashMap<>();
+        for (String pair : query.split("&")) {
+            int split = pair.indexOf('=');
+            if (split < 0) {
+                continue;
+            }
+            params.put(URLDecoder.decode(pair.substring(0, split), StandardCharsets.UTF_8),
+                    URLDecoder.decode(pair.substring(split + 1), StandardCharsets.UTF_8));
+        }
+        return params;
     }
 }
