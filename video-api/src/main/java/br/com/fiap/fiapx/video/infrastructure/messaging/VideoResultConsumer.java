@@ -43,8 +43,8 @@ public class VideoResultConsumer {
     @ConfigProperty(name = "fiapx.rabbitmq.consumer-enabled")
     boolean enabled;
 
-    private Channel channel;
-    private VideoResultDispatcher dispatcher;
+    Channel channel;
+    VideoResultDispatcher dispatcher;
 
     void onStart(@Observes StartupEvent event) {
         if (!enabled) {
@@ -68,7 +68,7 @@ public class VideoResultConsumer {
         }
     }
 
-    private void consume(Delivery delivery) throws IOException {
+    void consume(Delivery delivery) throws IOException {
         long deliveryTag = delivery.getEnvelope().getDeliveryTag();
         try {
             handler.handle(VideoResultDispatcher.routingKey(delivery), delivery.getBody());
