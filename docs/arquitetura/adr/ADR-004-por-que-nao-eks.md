@@ -99,7 +99,7 @@ Esta seção é metade do valor do ADR: ela é o que separa *"não fizemos"* de 
 |---|---|
 | Credencial do S3 como **chave estática em `Secret`** | **IRSA**: `ServiceAccount` anotada com a role e OIDC provider do cluster. **Sem código novo:** o produtor do presigner já tem o modo `default`, que instancia o `DefaultCredentialsProvider` ([`S3PresignerProducer.java`](../../../video-api/src/main/java/br/com/fiap/fiapx/video/infrastructure/config/S3PresignerProducer.java)) — e é esse provedor que lê o token projetado do IRSA. A troca é de **uma propriedade**, não de adapter |
 | Credencial expira com a sessão do lab | credencial rotacionada pela própria AWS, sem expiração de sessão |
-| Imagens no **GHCR** | **ECR**, ou os dois: o GHCR não depende de sessão e seguiria servindo a CI |
+| Imagens construídas **à mão no host** e carregadas no nó por `docker save \| docker exec -i minikube docker load` — **não há GHCR nem registry nenhum**, e nenhum workflow publica imagem | **ECR**, alimentado pela CI |
 | Volumes na storage class do minikube | **EBS gp3**, com snapshot |
 | Acesso por `NodePort` / `port-forward` | **ALB Ingress**, com certificado gerenciado |
 | Postgres e RabbitMQ em container no cluster | **RDS** para o banco; o RabbitMQ seguiria no cluster, porque o Amazon MQ **não está** no allowlist do lab — numa conta real ele seria a escolha natural |

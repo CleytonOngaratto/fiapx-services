@@ -12,7 +12,11 @@ módulos de serviço**, nunca no `coverage`, que depende dos três de propósito
 Provado **reprovando**: com uma dependência de `notifier` injetada no `video-api`, o `validate` morre em
 `BUILD FAILURE` com a mensagem do G9.
 
-Toda afirmação aqui foi lida no código em **2026-12-16**; os arquivos de origem estão citados.
+As afirmações deste arquivo foram lidas no código em **2026-12-16** e **reconferidas em 2026-12-27**;
+os arquivos de origem estão citados. ⚠️ **A data única de 12-16 cobria texto que não existia nela:**
+**61 linhas** entraram depois, em três commits de **2026-12-20** (`c6a2517`, `f7c816c`, `046a27b`) e um
+de **2026-12-22** (`872a021`) — justamente a correção do G9, o evento `video.processing.started` e a
+trilha de tentativas. Data de leitura só vale se acompanhar a última edição.
 
 ## Topologia
 
@@ -132,7 +136,7 @@ Origem: `VideoMessageHandler`, `VideoProcessedMessage` (API e worker).
 | campo | tipo | nulo? | nota |
 |---|---|---|---|
 | `messageId` | string | não | UUID |
-| `videoId` | string | **sim** | nulo quando o corpo original era ilegível |
+| `videoId` | string | **sim** | nulo quando o corpo original era ilegível — e aí o `notifier` **rejeita** a notificação, igual ao `ownerId`: `FailureNotice` estoura em `videoId` nulo ou em branco (linhas 14-16) antes de estourar em `ownerId` (17-19) |
 | `ownerId` | string | **sim** | idem; o `notifier` **rejeita** a notificação sem ele |
 | `recipientEmail` | string | **sim** | copiado do `video.submitted` |
 | `errorCode` | string | não | `ProcessingErrorCode` |
@@ -164,11 +168,17 @@ ler com cast estoura em runtime. Use `toString()`.
 
 ## Regras de compatibilidade
 
-1. **Todo consumidor tolera campo que não conhece.** Os quatro DTOs de entrada levam
-   `@JsonIgnoreProperties(ignoreUnknown = true)`: `VideoProcessedMessage` e `VideoFailedMessage` da API,
-   `VideoProcessingStartedMessage` e `VideoFailedMessage` do notifier e `VideoSubmittedMessage` do worker. Isso é **contrato, não
-   preferência** — sem a anotação, o campo `recipientEmail` que o worker acrescentou ao `video.failed`
-   para o notifier faria **toda falha virar malformada na API**, que consome a mesma chave.
+1. **Todo consumidor tolera campo que não conhece.** Os **cinco** DTOs de entrada levam
+   `@JsonIgnoreProperties(ignoreUnknown = true)` — e são cinco porque cada serviço declara a sua própria
+   cópia: `VideoProcessedMessage`, `VideoFailedMessage` e `VideoProcessingStartedMessage` **do
+   `video-api`**, `VideoFailedMessage` **do `notifier`** e `VideoSubmittedMessage` **do
+   `video-processor`**. ⚠️ **Até 2026-12-27 esta linha dizia *"os quatro"* e atribuía o
+   `VideoProcessingStartedMessage` ao `notifier`: ele é do `video-api`**, que consome
+   `video.processing.started`; o `notifier` consome só `video.failed`. O `video-processor` tem **a sua
+   cópia produtora** de `VideoProcessingStartedMessage`, sem a anotação, porque produtor não desserializa.
+   Isso é **contrato, não preferência** — sem a anotação, o campo `recipientEmail` que o worker
+   acrescentou ao `video.failed` para o notifier faria **toda falha virar malformada na API**, que
+   consome a mesma chave.
 2. **Produtor nunca remove nem renomeia campo.** Acrescentar é compatível; tirar não é.
 3. **Campo novo nasce opcional.** A fila é persistida: mensagem publicada antes da mudança continua
    chegando sem ele, e o consumidor precisa funcionar nesse caso. É por isso que o `notifier` cai no

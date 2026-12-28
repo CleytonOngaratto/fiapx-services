@@ -96,6 +96,11 @@ auditoria, não espelho do estado**: se a gravação acontecesse depois da guard
 
 ## O defeito que a idempotência expôs: `Result(zipKey, 0, size, true)`
 
+⚠️ **Aquela assinatura de quatro componentes é a da época do defeito, e já não compila.** O `Result`
+nasceu com quatro (`4e4813f`, 2026-12-03) e ganhou `zipExpiresAt` em `36af00b` (2026-12-16); hoje é
+`Result(String zipKey, int frameCount, long zipSizeBytes, Instant zipExpiresAt, boolean alreadyProcessed)`.
+O título preserva a forma de então porque é dela que o texto trata.
+
 O ramo idempotente — "o zip já existe, não refaça" — devolvia **`frameCount` 0**. Não por descuido: na
 reentrega o worker genuinamente **não sabia** quantos quadros havia, porque essa contagem só existia na
 extração que já tinha acontecido. O vídeo fechava em `COMPLETED` com **0 quadros**, e a lista mostrava
