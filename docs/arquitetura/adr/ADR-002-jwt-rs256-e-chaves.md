@@ -6,7 +6,7 @@
 - **Decisores:** dono do projeto, com análise e medições do assistente de IA
 - **Relacionados:** [ADR-001 — `identity` como módulo](ADR-001-identity-como-modulo.md) ·
   `PLAN-FASE5.md` §8.2 (BOLA), §8.4 (segredos) ·
-  `fiapx-infra/docs/arquitetura/local-vs-producao.md` §2
+  `fiapx-infra/docs/arquitetura/local-vs-producao.md` §2. O `PLAN-FASE5.md` é documento de planejamento, **não versionado**
 
 ## Contexto
 
@@ -128,3 +128,4 @@ para um gerenciador de segredos (Secrets Manager, Vault) com rotação automáti
 | 2026-12-07 | `openssl genpkey` emite PKCS#8 (`BEGIN PRIVATE KEY`), que é o formato que o SmallRye lê; o script aborta com instrução de conversão se encontrar outro |
 | 2026-12-07 | `helm template charts/video-api` renderiza `defaultMode: 288` a partir de `0440` no `values.yaml` — 288 é 0440 em decimal, está correto, e não deve ser "consertado" para string |
 | 2026-12-07 | `kubeconform -strict` nos 4 charts e nos manifestos do `fiapx-infra`: 25 recursos, 0 inválidos |
+| 2026-12-27 | **Recontagem: são 29 recursos, não 25** — `video-api` 5, `video-processor` 4, `notifier` 4, `fiapx-web` 2 e `fiapx-infra/k8s/` 14, com `helm v3.21.4`. **E o inventário não mudou desde 12-07:** nenhum manifesto novo e nenhum `kind:` mexido nos charts ou em `k8s/` nesse intervalo, logo a linha acima era **subcontagem no dia em que foi registrada**, não número envelhecido. Os `0 inválidos` seguem valendo |

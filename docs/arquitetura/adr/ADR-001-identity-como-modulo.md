@@ -5,7 +5,7 @@
 - **Status:** Aceita (2026-12-07)
 - **Decisores:** dono do projeto, com análise e medições do assistente de IA
 - **Relacionados:** [ADR-002 — JWT RS256 e as chaves](ADR-002-jwt-rs256-e-chaves.md) ·
-  `PLAN-FASE5.md` §5.7 (fatias verticais), §8.2 (BOLA), G4 e G10
+  `PLAN-FASE5.md` §5.7 (fatias verticais), §8.2 (BOLA), G4 e G10 — documento de planejamento, **não versionado**
 
 ## Contexto
 
@@ -19,8 +19,10 @@ Três fatos delimitam a escolha, e nenhum deles é preferência:
    serviço mudaria o desenho entregue, não só o código.
 2. **O orçamento de memória do cluster local não tem folga para outra JVM.** O minikube roda com 4608 Mi e, com
    os quatro deployments de pé, o nó reportava 3122 Mi de 4608 Mi alocados. Cada serviço Quarkus pede
-   `requests.memory: 512Mi`. Pior: o host desta máquina **pagina em repouso** (commit de 25,42 GB sobre
-   7,79 GB físicos), e o modo de falha medido não é "o pod não sobe" — é o pod ficar `Ready` e não responder.
+   `requests.memory: 512Mi`, **menos o `notifier`, que pede 256Mi** desde `4e7c9f8` (2026-12-03) — quatro dias
+   antes desta ADR, que mesmo assim escrevia "cada serviço". Pior: o host desta máquina **pagina em repouso**
+   (commit de 25,42 GB sobre 7,79 GB físicos), e o modo de falha medido não é "o pod não sobe" — é o pod ficar
+   `Ready` e não responder.
 3. **A superfície que o B2 tinha de fechar não é "onde mora o login", é "de onde vem o `ownerId`".** Até o B1
    toda rota da API lia um header `X-Owner-Id`, que qualquer cliente escrevia com qualquer valor: era a
    vulnerabilidade BOLA que a banca da Fase 4 citou nominalmente. Fechá-la exige que a identidade venha do `sub`

@@ -1,13 +1,14 @@
 # fiapx-services
 
 Os microsserviços do **FIAP X — Sistema de Processamento de Vídeos**. Maven multi-module, **Java 25 +
-Quarkus 3.40 LTS**, cada módulo com Dockerfile e chart próprios.
+Quarkus 3.40 LTS**. São **quatro** módulos no reator: os três de serviço, cada um com Dockerfile e
+chart próprios, e `coverage`, que **não tem nenhum dos dois** — ele só agrega os relatórios do JaCoCo.
 
 | Módulo | Responsabilidade | Estado |
 |---|---|---|
-| `video-api` | única superfície HTTP pública: identidade, upload assinado, status e download | em construção |
-| `video-processor` | ffprobe → ffmpeg → zip → upload; é o serviço que escala | em construção |
-| `notifier` | e-mail de falha | em construção |
+| `video-api` | única superfície HTTP pública: identidade, upload assinado, status e download | funcional; **o único com banco** |
+| `video-processor` | ffprobe → ffmpeg → zip → upload; é o serviço que escala | funcional; escala por réplica, **autoescala ainda não** |
+| `notifier` | e-mail de falha | funcional; **não deduplica mensagem** |
 
 As dependências de runtime (PostgreSQL, RabbitMQ, Redis, object storage, Mailpit) vivem em
 [`fiapx-infra`](https://github.com/CleytonOngaratto/fiapx-infra); o front, em
@@ -87,9 +88,17 @@ bucket — que não pode desaparecer, porque o PUT assinado vai do navegador dir
 `coverage` não tem código: ele só soma os relatórios dos três num único, em
 `coverage/target/site/jacoco-aggregate/`.
 
-O adapter de storage **não é mockado**: `S3ObjectStorageGatewayTest` sobe um S3 real com
-Testcontainers e prova que a URL assinada **aceita o PUT** e que o objeto passa a existir. Mockar o
-adapter provaria apenas que uma string foi gerada.
+O adapter de storage é exercido contra um **servidor que fala a API do S3**, não contra um dublê de
+código: `S3ObjectStorageGatewayTest` sobe um `S3MockContainer` (Adobe S3Mock) com Testcontainers e
+prova que a URL assinada **aceita o PUT** e que o objeto passa a existir. Mockar o adapter provaria
+apenas que uma string foi gerada.
+
+⚠️ **Até 2026-12-27 esta seção dizia *"sobe um S3 real"*, e isso era falso desde a primeira versão:**
+a frase e a chamada `new S3MockContainer(...)` entraram no **mesmo commit** (`217366e`, 2026-11-26). O
+que o mock **não** pega está medido em
+[`fiapx-infra/docs/arquitetura/local-vs-producao.md`](https://github.com/CleytonOngaratto/fiapx-infra/blob/main/docs/arquitetura/local-vs-producao.md):
+ele não valida assinatura, aceita a regra de ciclo de vida sem aplicá-la, e aprova **qualquer** origem
+no preflight de CORS. Só o S3 real reprova os três.
 
 ## API
 
